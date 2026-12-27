@@ -97,27 +97,52 @@ function parseCityFromAddress(fullAddress: string, storeCity: string | null, sto
 
 const PRE_RIFT_RE = /pre[\s-]?rift/i;
 
+// Checked in this order, after Pre-Rift. The original names come first so no
+// event that is classified today changes category.
+const CATEGORY_PHRASES: [phrase: string, category: string][] = [
+  ['summoner skirmish', 'Summoner Skirmish'],
+  ['nexus night', 'Nexus Night'],
+  ['nexus cup', 'Nexus Cup'],
+  ['challenge series', 'Challenge Series'],
+  ['learn to play', 'Learn to Play'],
+  ['open play', 'Open Play'],
+];
+
+function categoryFromText(text: string): string | null {
+  if (PRE_RIFT_RE.test(text)) return 'Pre-Rift';
+  const lower = text.toLowerCase();
+  for (const [phrase, category] of CATEGORY_PHRASES) {
+    if (lower.includes(phrase)) return category;
+  }
+  return null;
+}
+
 function inferEventCategory(name: string, description: string | null): string {
   // Infer category from event name and description
-  const text = `${name} ${description || ''}`;
-  const lower = text.toLowerCase();
-
-  if (PRE_RIFT_RE.test(text)) return 'Pre-Rift';
-  if (lower.includes('summoner skirmish')) return 'Summoner Skirmish';
-  if (lower.includes('nexus night')) return 'Nexus Night';
-
-  return 'Other';
+  return categoryFromText(`${name} ${description || ''}`) ?? 'Other';
 }
 
 // Map from template UUID to event category
 let templateCategoryMap: Map<string, string> = new Map();
 
 function categoryFromTemplateName(templateName: string): string | null {
-  const lower = templateName.toLowerCase();
-  if (PRE_RIFT_RE.test(templateName)) return 'Pre-Rift';
-  if (lower.includes('summoner skirmish')) return 'Summoner Skirmish';
-  if (lower.includes('nexus night')) return 'Nexus Night';
-  return null;
+  return categoryFromText(templateName);
+}
+
+const UVS_GAME_FORMATS = new Map<string, string>([
+  ['constructed', 'Constructed'],
+  ['sealed', 'Sealed'],
+  ['draft', 'Draft'],
+]);
+
+/**
+ * UVS `event_format` -> the scraper's game format. Only an exact
+ * constructed / sealed / draft is used; anything else is left null rather than
+ * guessed at. Riot's value replaces this one when the two records are merged.
+ */
+export function mapUvsGameFormat(eventFormat: string | null | undefined): string | null {
+  if (typeof eventFormat !== 'string') return null;
+  return UVS_GAME_FORMATS.get(eventFormat.trim().toLowerCase()) ?? null;
 }
 
 /**
@@ -181,6 +206,8 @@ export function convertApiEvent(apiEvent: ApiEvent): ScrapedEvent & { storeInfo:
     endDate,
     eventType: (apiEvent.event_configuration_template && templateCategoryMap.get(apiEvent.event_configuration_template))
       || inferEventCategory(apiEvent.name, apiEvent.description),
+    gameFormat: mapUvsGameFormat(apiEvent.event_format),
+    playerFormat: null, // UVS has no player format field
     organizer: apiEvent.store?.name || null,
     playerCount: apiEvent.registered_user_count,
     capacity: apiEvent.capacity,

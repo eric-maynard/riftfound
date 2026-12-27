@@ -109,6 +109,30 @@ describe('mergeEventRecords', () => {
     expect(mergeEventRecords(uvsEvent(), playriftboundEvent()).sources).toEqual(['uvs', 'playriftbound']);
   });
 
+  it("takes the game format and player format from Riot", () => {
+    const merged = mergeEventRecords(
+      uvsEvent({ gameFormat: 'Constructed' }),
+      playriftboundEvent({ eventType: 'Nexus Cup', gameFormat: 'Draft', playerFormat: '2v2' })
+    );
+    expect(merged.eventType).toBe('Nexus Cup');
+    expect(merged.gameFormat).toBe('Draft');
+    expect(merged.playerFormat).toBe('2v2');
+  });
+
+  it('falls back to the UVS game format only when Riot has none', () => {
+    const merged = mergeEventRecords(uvsEvent({ gameFormat: 'Sealed' }), playriftboundEvent());
+    expect(merged.gameFormat).toBe('Sealed');
+    expect(merged.playerFormat).toBeNull();
+  });
+
+  it('leaves both formats null when neither record has them', () => {
+    // Records built before the fields existed carry neither key.
+    const merged = mergeEventRecords(uvsEvent(), playriftboundEvent());
+    expect(merged.gameFormat).toBeNull();
+    expect(merged.playerFormat).toBeNull();
+    expect(merged.eventType).toBe('Pre-Rift');
+  });
+
   it('does not lose Riot fields when the UVS record has no source tag', () => {
     const merged = mergeEventRecords(uvsEvent({ sources: undefined }), playriftboundEvent({ sources: undefined }));
     expect(merged.sources).toEqual(['uvs', 'playriftbound']);

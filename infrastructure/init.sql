@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS events (
     start_time VARCHAR(50),
     end_date TIMESTAMP WITH TIME ZONE,
     event_type VARCHAR(100),
+    game_format VARCHAR(100),
+    player_format VARCHAR(100),
     organizer VARCHAR(255),
     player_count INTEGER,
     price VARCHAR(50),
@@ -49,6 +51,11 @@ CREATE TABLE IF NOT EXISTS events (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     scraped_at TIMESTAMP WITH TIME ZONE NOT NULL
 );
+
+-- Columns added after this script first shipped. CREATE TABLE IF NOT EXISTS does
+-- not alter an existing table, so they are also added here; safe to re-run.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS game_format VARCHAR(100);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS player_format VARCHAR(100);
 
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_events_start_date ON events(start_date);

@@ -17,6 +17,10 @@ import type { ScrapedEvent } from './database.js';
  *                   specific UVS category - that is a missing value, not a
  *                   better one.
  * - `url`        -> Riot. UVS has no event URL on any row; Riot has one on 100%.
+ * - `gameFormat`,
+ *   `playerFormat` -> Riot. Both come from Riot's tournament config enums. UVS
+ *                   never has a player format, and its game format is only a
+ *                   fallback for when Riot sends none.
  * - `playerCount`-> UVS. Riot returns an empty `registrantCounts` for ~70% of
  *                   events, so its count is null 72% of the time. Riot's value
  *                   is only used when UVS has none.
@@ -88,6 +92,8 @@ export function mergeEventRecords<U extends ScrapedEvent, P extends ScrapedEvent
     // Riot is authoritative.
     eventType: mergeEventType(uvsEvent.eventType, playriftboundEvent.eventType),
     url: playriftboundEvent.url ?? uvsEvent.url ?? null,
+    gameFormat: playriftboundEvent.gameFormat ?? uvsEvent.gameFormat ?? null,
+    playerFormat: playriftboundEvent.playerFormat ?? uvsEvent.playerFormat ?? null,
 
     // UVS wins, Riot only fills the gaps.
     playerCount: uvsEvent.playerCount ?? playriftboundEvent.playerCount ?? null,
@@ -112,6 +118,8 @@ export interface MergeOwnedFields {
   playerCount: number | null;
   capacity: number | null;
   price: string | null;
+  gameFormat: string | null;
+  playerFormat: string | null;
   sources: string[] | null;
 }
 
@@ -155,6 +163,9 @@ export function preserveMergedFields<T extends MergeOwnedInput>(
     playerCount: incoming.playerCount ?? existing.playerCount ?? null,
     capacity: incoming.capacity ?? existing.capacity ?? null,
     price: incoming.price ?? existing.price ?? null,
+    // Riot's value (already on the merged row) wins over the UVS one.
+    gameFormat: existing.gameFormat ?? incoming.gameFormat ?? null,
+    playerFormat: existing.playerFormat ?? incoming.playerFormat ?? null,
     sources: mergeSources(incomingSources, existingSources),
   };
 }
@@ -168,7 +179,7 @@ export function mergedFieldChanges(
   merged: MergeOwnedInput
 ): Partial<MergeOwnedFields> | null {
   const changes: Partial<MergeOwnedFields> = {};
-  const scalarKeys = ['eventType', 'url', 'playerCount', 'capacity', 'price'] as const;
+  const scalarKeys = ['eventType', 'url', 'playerCount', 'capacity', 'price', 'gameFormat', 'playerFormat'] as const;
   for (const key of scalarKeys) {
     const before = stored[key] ?? null;
     const after = merged[key] ?? null;

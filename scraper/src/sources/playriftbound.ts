@@ -438,21 +438,63 @@ async function rediscoverQueryHash(requestDelayMs: number, deadline?: number): P
 // Conversion helpers
 // ---------------------------------------------------------------------------
 
+const EVENT_TYPE_NAMES = new Map<string, string>([
+  ['NEXUS_NIGHT', 'Nexus Night'],
+  ['PRE_RIFT', 'Pre-Rift'],
+  ['SUMMONER_SKIRMISH', 'Summoner Skirmish'],
+  ['NEXUS_CUP', 'Nexus Cup'],
+  ['CHALLENGE_SERIES', 'Challenge Series'],
+  ['OPEN_PLAY', 'Open Play'],
+  ['LEARN_TO_PLAY', 'Learn to Play'],
+]);
+
+const GAME_FORMAT_NAMES = new Map<string, string>([
+  ['CONSTRUCTED', 'Constructed'],
+  ['LIMITED_SEALED', 'Sealed'],
+  ['LIMITED_DRAFT', 'Draft'],
+]);
+
+const PLAYER_FORMAT_NAMES = new Map<string, string>([
+  ['ONE_V_ONE', '1v1'],
+  ['TWO_V_TWO', '2v2'],
+]);
+
+/**
+ * Display name for one of Riot's enum values. A value that is not in `names`
+ * is title-cased ('SOME_NEW_TYPE' -> 'Some New Type') so a new enum value shows
+ * up under its own name instead of being lost. Null for a missing value, and
+ * for anything that is not enum-shaped (these strings are stored unsanitised,
+ * so free text never gets through here).
+ */
+function enumDisplayName(value: string | null | undefined, names: Map<string, string>): string | null {
+  const key = value?.trim().toUpperCase();
+  if (!key) return null;
+  const known = names.get(key);
+  if (known) return known;
+  if (!/^[A-Z0-9_]{1,64}$/.test(key)) return null;
+  const words = key.split('_').filter(Boolean);
+  if (words.length === 0) return null;
+  return words.map(word => word[0] + word.slice(1).toLowerCase()).join(' ');
+}
+
 /**
  * Riot's tournamentType enum -> the human strings the UVS source produces and
- * the frontend event-type filter expects.
+ * the backend/frontend event groups are built on. The three original names
+ * must not change: stored rows, shared links and the `eventType` filter match
+ * on them.
  */
 export function mapEventType(tournamentType: string | null | undefined): string {
-  switch (tournamentType) {
-    case 'NEXUS_NIGHT':
-      return 'Nexus Night';
-    case 'PRE_RIFT':
-      return 'Pre-Rift';
-    case 'SUMMONER_SKIRMISH':
-      return 'Summoner Skirmish';
-    default:
-      return 'Other';
-  }
+  return enumDisplayName(tournamentType, EVENT_TYPE_NAMES) ?? 'Other';
+}
+
+/** Riot's `format` enum -> 'Constructed' | 'Sealed' | 'Draft' (null when missing). */
+export function mapGameFormat(format: string | null | undefined): string | null {
+  return enumDisplayName(format, GAME_FORMAT_NAMES);
+}
+
+/** Riot's `playerFormat` enum -> '1v1' | '2v2' (null when missing). */
+export function mapPlayerFormat(playerFormat: string | null | undefined): string | null {
+  return enumDisplayName(playerFormat, PLAYER_FORMAT_NAMES);
 }
 
 const COUNTRY_CODES: Record<string, string> = {
@@ -593,6 +635,8 @@ export function convertTournamentNode(node: PrbTournamentNode): (ScrapedEvent & 
     startTime: null, // frontend converts from the UTC startDate, same as the UVS source
     endDate: null, // Riot's search API does not expose an end time
     eventType: mapEventType(tournament.config?.tournamentType),
+    gameFormat: mapGameFormat(tournament.config?.format),
+    playerFormat: mapPlayerFormat(tournament.config?.playerFormat),
     organizer: organizerName,
     playerCount: registeredPlayerCount(tournament.registrantCounts),
     capacity: tournament.config?.participantCapacity ?? null,

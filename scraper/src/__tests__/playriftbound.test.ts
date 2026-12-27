@@ -9,6 +9,8 @@ import {
   convertTournamentNode,
   extractQueryHashFromChunk,
   mapEventType,
+  mapGameFormat,
+  mapPlayerFormat,
   organizerExternalId,
   parseCountry,
   type PrbTournamentNode,
@@ -28,10 +30,59 @@ describe('mapEventType', () => {
     expect(mapEventType('SUMMONER_SKIRMISH')).toBe('Summoner Skirmish');
   });
 
-  it('falls back to Other for unknown, missing or future enum values', () => {
-    expect(mapEventType('SOME_NEW_FORMAT')).toBe('Other');
+  it('maps the tournament types Riot added later', () => {
+    expect(mapEventType('NEXUS_CUP')).toBe('Nexus Cup');
+    expect(mapEventType('CHALLENGE_SERIES')).toBe('Challenge Series');
+    expect(mapEventType('OPEN_PLAY')).toBe('Open Play');
+    expect(mapEventType('LEARN_TO_PLAY')).toBe('Learn to Play');
+  });
+
+  it('title-cases an unknown enum value instead of losing it in Other', () => {
+    expect(mapEventType('SOME_NEW_TYPE')).toBe('Some New Type');
+    expect(mapEventType('SOME_NEW_FORMAT')).toBe('Some New Format');
+    expect(mapEventType('SHOWDOWN')).toBe('Showdown');
+  });
+
+  it('falls back to Other for a missing value', () => {
     expect(mapEventType(null)).toBe('Other');
     expect(mapEventType(undefined)).toBe('Other');
+    expect(mapEventType('')).toBe('Other');
+    expect(mapEventType('   ')).toBe('Other');
+  });
+
+  it('never passes free text through as an event type', () => {
+    expect(mapEventType('<script>alert(1)</script>')).toBe('Other');
+    expect(mapEventType('constructor')).toBe('Constructor');
+  });
+});
+
+describe('mapGameFormat', () => {
+  it('maps Riot format values', () => {
+    expect(mapGameFormat('CONSTRUCTED')).toBe('Constructed');
+    expect(mapGameFormat('LIMITED_SEALED')).toBe('Sealed');
+    expect(mapGameFormat('LIMITED_DRAFT')).toBe('Draft');
+  });
+
+  it('title-cases an unknown value and returns null for a missing one', () => {
+    expect(mapGameFormat('LIMITED_CUBE')).toBe('Limited Cube');
+    expect(mapGameFormat(null)).toBeNull();
+    expect(mapGameFormat(undefined)).toBeNull();
+    expect(mapGameFormat('')).toBeNull();
+    expect(mapGameFormat('<b>draft</b>')).toBeNull();
+  });
+});
+
+describe('mapPlayerFormat', () => {
+  it('maps Riot player format values', () => {
+    expect(mapPlayerFormat('ONE_V_ONE')).toBe('1v1');
+    expect(mapPlayerFormat('TWO_V_TWO')).toBe('2v2');
+  });
+
+  it('title-cases an unknown value and returns null for a missing one', () => {
+    expect(mapPlayerFormat('FREE_FOR_ALL')).toBe('Free For All');
+    expect(mapPlayerFormat(null)).toBeNull();
+    expect(mapPlayerFormat(undefined)).toBeNull();
+    expect(mapPlayerFormat('')).toBeNull();
   });
 });
 
@@ -174,6 +225,54 @@ describe('convertTournamentNode', () => {
     expect(convertTournamentNode(node)!.eventType).toBe('Pre-Rift');
     node.tournament.config!.tournamentType = 'SUMMONER_SKIRMISH';
     expect(convertTournamentNode(node)!.eventType).toBe('Summoner Skirmish');
+  });
+
+  it('maps the newer tournament types', () => {
+    const node = structuredClone(edges[1].node);
+    for (const [tournamentType, eventType] of [
+      ['NEXUS_CUP', 'Nexus Cup'],
+      ['CHALLENGE_SERIES', 'Challenge Series'],
+      ['OPEN_PLAY', 'Open Play'],
+      ['LEARN_TO_PLAY', 'Learn to Play'],
+    ]) {
+      node.tournament.config!.tournamentType = tournamentType;
+      expect(convertTournamentNode(node)!.eventType).toBe(eventType);
+    }
+  });
+
+  it('keeps the game format and player format of a constructed 1v1 event', () => {
+    const event = convertTournamentNode(edges[0].node);
+    expect(event!.gameFormat).toBe('Constructed');
+    expect(event!.playerFormat).toBe('1v1');
+  });
+
+  it('converts a draft 2v2 Nexus Cup', () => {
+    const node = structuredClone(edges[1].node);
+    node.tournament.name = 'Saturday 2v2 Draft Nexus Cup';
+    node.tournament.config = {
+      tournamentType: 'NEXUS_CUP',
+      format: 'LIMITED_DRAFT',
+      playerFormat: 'TWO_V_TWO',
+      participantCapacity: 16,
+    };
+    expect(convertTournamentNode(node)).toMatchObject({
+      name: 'Saturday 2v2 Draft Nexus Cup',
+      eventType: 'Nexus Cup',
+      gameFormat: 'Draft',
+      playerFormat: '2v2',
+      capacity: 16,
+      sources: ['playriftbound'],
+    });
+  });
+
+  it('leaves both formats null when Riot sends no config values', () => {
+    const noValues = structuredClone(edges[1].node);
+    noValues.tournament.config = { tournamentType: 'NEXUS_NIGHT', format: null, playerFormat: null, participantCapacity: 8 };
+    expect(convertTournamentNode(noValues)).toMatchObject({ eventType: 'Nexus Night', gameFormat: null, playerFormat: null });
+
+    const noConfig = structuredClone(edges[1].node);
+    noConfig.tournament.config = null;
+    expect(convertTournamentNode(noConfig)).toMatchObject({ eventType: 'Other', gameFormat: null, playerFormat: null });
   });
 
   it('skips nodes without usable coordinates or dates', () => {

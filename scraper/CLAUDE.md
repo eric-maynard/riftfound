@@ -67,6 +67,22 @@ It adds authoritative event types (straight from Riot's `tournamentType` enum
 rather than inferred from the event name) and real registration URLs, which the
 UVS source does not provide.
 
+Three fields come from each tournament's `config` (`mapEventType`,
+`mapGameFormat`, `mapPlayerFormat`):
+
+| Riot field | stored as | values |
+|---|---|---|
+| `tournamentType` | `eventType` | Nexus Night, Pre-Rift, Summoner Skirmish, Nexus Cup, Challenge Series, Open Play, Learn to Play |
+| `format` | `gameFormat` | Constructed, Sealed (`LIMITED_SEALED`), Draft (`LIMITED_DRAFT`) |
+| `playerFormat` | `playerFormat` | 1v1, 2v2 |
+
+An enum value that is not in the list is stored title-cased (`SOME_NEW_TYPE` ->
+`Some New Type`) rather than dropped. A missing type is `Other`; a missing format
+is null. The two format fields are nullable everywhere: rows written before they
+existed, and UVS events whose `event_format` is not exactly
+constructed/sealed/draft, do not have them. The backend and frontend derive the
+Limited / Casual / Competitive groups from `eventType` + `gameFormat`.
+
 ```
 GET https://events.playriftbound.com/api/gql
   ?variables={"sport":"rb","first":100,"filter":{"rb":{"coords":{...},"distanceMeters":120000}},"sortBy":{"rb":"DATE"}}
@@ -157,7 +173,7 @@ page count and async-invokes the same function as:
   *again after* it to build the de-dupe index, by which time this cycle's UVS
   workers have normally finished. Matched pairs only `UpdateItem` the
   merge-owned attributes (`eventType`, `url`, `playerCount`, `capacity`, `price`,
-  `sources`) on the UVS row; a `prb-` row that now matches a UVS row (inserted
+  `gameFormat`, `playerFormat`, `sources`) on the UVS row; a `prb-` row that now matches a UVS row (inserted
   before its twin was known) is deleted. `PLAYRIFTBOUND_RESERVED_MS` (default
   300000) is held back from the sweep for that work.
 
@@ -248,6 +264,7 @@ are merged onto it (`src/merge.ts`):
 |---|---|---|
 | `eventType` | **Riot** | real `tournamentType` enum vs UVS name-regex inference (82.8% accurate, ~27% wrong outside prerelease week). Riot's generic `Other` does not overwrite a specific UVS category. |
 | `url` | **Riot** | UVS is null on every row; Riot has one on 100% |
+| `gameFormat`, `playerFormat` | **Riot** | Riot's tournament config enums. UVS has no player format, and its `event_format` only fills a missing Riot game format. |
 | `playerCount` | **UVS** | Riot returns an empty `registrantCounts` for ~70% of events, so its count is null 72% of the time. Riot only fills a UVS null. |
 | `description`, `imageUrl`, `endDate` | **UVS** | Riot's search API exposes none of the three |
 | `capacity`, `price` | **UVS** unless null | incumbent value; avoids rewriting rows every run |

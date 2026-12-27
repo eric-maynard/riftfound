@@ -115,6 +115,10 @@ interface DynamoEventItem {
   startTime: string | null;
   endDate: string | null;
   eventType: string | null;
+  /** 'Constructed' | 'Sealed' | 'Draft'. Items written before these existed lack both attributes. */
+  gameFormat?: string | null;
+  /** '1v1' | '2v2'. */
+  playerFormat?: string | null;
   organizer: string | null;
   playerCount: number | null;
   capacity: number | null;
@@ -185,6 +189,10 @@ function hasEventChanged(existing: DynamoEventItem, newItem: DynamoEventItem): b
     existing.startTime !== newItem.startTime ||
     existing.endDate !== newItem.endDate ||
     existing.eventType !== newItem.eventType ||
+    // Older items have no format attributes; that is the same as null, so an
+    // event with no format is not rewritten just to store two nulls.
+    (existing.gameFormat ?? null) !== (newItem.gameFormat ?? null) ||
+    (existing.playerFormat ?? null) !== (newItem.playerFormat ?? null) ||
     existing.organizer !== newItem.organizer ||
     existing.playerCount !== newItem.playerCount ||
     existing.capacity !== newItem.capacity ||
@@ -448,6 +456,8 @@ export async function upsertEventWithStoreDynamoDB(
     startTime: event.startTime ?? null,
     endDate: event.endDate?.toISOString() ?? null,
     eventType: event.eventType ?? null,
+    gameFormat: event.gameFormat ?? null,
+    playerFormat: event.playerFormat ?? null,
     organizer: event.organizer ?? null,
     playerCount: event.playerCount ?? null,
     capacity: event.capacity ?? null,
@@ -696,7 +706,7 @@ export async function loadUpcomingEventsDynamoDB(daysForward: number): Promise<S
         ExpressionAttributeValues: { ':pk': `DATE#${date}` },
         ProjectionExpression:
           'externalId, #name, latitude, longitude, startDate, eventType, #url, playerCount, #capacity, price, sources, ' +
-          'createdAt, shopExternalId, shopName, shopLatitude, shopLongitude',
+          'gameFormat, playerFormat, createdAt, shopExternalId, shopName, shopLatitude, shopLongitude',
         // name, url and capacity are DynamoDB reserved words
         ExpressionAttributeNames: { '#url': 'url', '#name': 'name', '#capacity': 'capacity' },
         ExclusiveStartKey: lastEvaluatedKey,
@@ -714,6 +724,8 @@ export async function loadUpcomingEventsDynamoDB(daysForward: number): Promise<S
           playerCount: (item.playerCount as number | null) ?? null,
           capacity: (item.capacity as number | null) ?? null,
           price: (item.price as string | null) ?? null,
+          gameFormat: (item.gameFormat as string | null) ?? null,
+          playerFormat: (item.playerFormat as string | null) ?? null,
           sources: (item.sources as string[] | null) ?? null,
           createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : null,
           shopExternalId: (item.shopExternalId as number | null) ?? null,

@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { convertApiEvent, type ApiEvent } from '../api.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { convertApiEvent, fetchEventTemplates, mapUvsGameFormat, type ApiEvent } from '../api.js';
 
 /**
  * The payload is live on Riot's feed today and absent from UVS's - but UVS event
@@ -69,5 +69,87 @@ describe('convertApiEvent', () => {
 
   it('tags the record with its source', () => {
     expect(convertApiEvent(apiEvent()).sources).toEqual(['uvs']);
+  });
+});
+
+describe('UVS event category fallbacks', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const named = (name: string, description: string | null = null) =>
+    convertApiEvent(apiEvent({ name, description })).eventType;
+
+  it('keeps inferring the three original categories from the event name', () => {
+    expect(named('Thursday Nexus Nights')).toBe('Nexus Night');
+    expect(named('Summoner Skirmish - Store Championship')).toBe('Summoner Skirmish');
+    expect(named('Radiance Pre-Rift Event')).toBe('Pre-Rift');
+    expect(named('Radiance prerift')).toBe('Pre-Rift');
+  });
+
+  it('infers the four newer categories from the event name or description', () => {
+    expect(named('Legacy Nexus Cup')).toBe('Nexus Cup');
+    expect(named('Riftbound Challenge Series Qualifier')).toBe('Challenge Series');
+    expect(named('Saturday Open Play')).toBe('Open Play');
+    expect(named('Learn to Play Riftbound')).toBe('Learn to Play');
+    expect(named('Riftbound Sunday', 'Casual open play, all afternoon.')).toBe('Open Play');
+  });
+
+  it('does not reclassify an event the original names already match', () => {
+    expect(named('Nexus Night', 'Open play from 5, learn to play demos available.')).toBe('Nexus Night');
+    expect(named('Pre-Rift Nexus Cup')).toBe('Pre-Rift');
+  });
+
+  it('still falls back to Other', () => {
+    expect(named('Board game night')).toBe('Other');
+  });
+
+  it('maps configuration templates named after the newer categories', async () => {
+    const templates = [
+      { id: 'tpl-cup', name: 'Nexus Cup (Constructed)' },
+      { id: 'tpl-series', name: 'Challenge Series' },
+      { id: 'tpl-open', name: 'Open Play' },
+      { id: 'tpl-learn', name: 'Learn To Play' },
+      { id: 'tpl-night', name: 'Nexus Night' },
+      { id: 'tpl-unknown', name: 'Store Special' },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(templates), { status: 200 })));
+    await fetchEventTemplates();
+
+    const typed = (template: string) =>
+      convertApiEvent(apiEvent({ name: 'Riftbound', description: null, event_configuration_template: template })).eventType;
+    expect(typed('tpl-cup')).toBe('Nexus Cup');
+    expect(typed('tpl-series')).toBe('Challenge Series');
+    expect(typed('tpl-open')).toBe('Open Play');
+    expect(typed('tpl-learn')).toBe('Learn to Play');
+    expect(typed('tpl-night')).toBe('Nexus Night');
+    expect(typed('tpl-unknown')).toBe('Other');
+
+    // Leave the module-level template map empty for other tests.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })));
+    await fetchEventTemplates();
+  });
+});
+
+describe('UVS game format fallback', () => {
+  it('uses event_format only when it is exactly constructed, sealed or draft', () => {
+    expect(mapUvsGameFormat('constructed')).toBe('Constructed');
+    expect(mapUvsGameFormat('Sealed')).toBe('Sealed');
+    expect(mapUvsGameFormat(' DRAFT ')).toBe('Draft');
+  });
+
+  it('leaves anything else null rather than guessing', () => {
+    expect(mapUvsGameFormat('multiplayer')).toBeNull();
+    expect(mapUvsGameFormat('booster draft')).toBeNull();
+    expect(mapUvsGameFormat('constructor')).toBeNull();
+    expect(mapUvsGameFormat('')).toBeNull();
+    expect(mapUvsGameFormat(null)).toBeNull();
+    expect(mapUvsGameFormat(undefined)).toBeNull();
+  });
+
+  it('sets the game format on a converted UVS event and never a player format', () => {
+    expect(convertApiEvent(apiEvent())).toMatchObject({ gameFormat: 'Constructed', playerFormat: null });
+    expect(convertApiEvent(apiEvent({ event_format: 'sealed' })).gameFormat).toBe('Sealed');
+    expect(convertApiEvent(apiEvent({ event_format: 'multiplayer' })).gameFormat).toBeNull();
   });
 });
