@@ -1,5 +1,6 @@
 import { getPool, getSqlite, useSqlite, useDynamoDB } from '../config/database.js';
 import type { Event, EventQuery } from '../models/event.js';
+import { eventGroupSqlCondition } from '../models/eventGroup.js';
 import {
   getEventsDynamoDB,
   getEventByIdDynamoDB,
@@ -57,6 +58,12 @@ function getEventsSqlite(query: EventQuery, offset: number, limit: number): { ev
   if (query.eventType) {
     where += ` AND e.event_type = ?`;
     params.push(query.eventType);
+  }
+  if (query.eventGroup) {
+    // The scraper adds game_format; a database it has not migrated yet lacks it.
+    const columns = db.prepare(`PRAGMA table_info(events)`).all() as Array<{ name: string }>;
+    const hasGameFormat = columns.some(column => column.name === 'game_format');
+    where += ` AND ${eventGroupSqlCondition(query.eventGroup, hasGameFormat)}`;
   }
 
   // Haversine distance filter with bounding box pre-filter
@@ -196,6 +203,9 @@ async function getEventsPostgres(query: EventQuery, offset: number, limit: numbe
     params.push(query.eventType);
     paramIndex++;
   }
+  if (query.eventGroup) {
+    whereClause += ` AND ${eventGroupSqlCondition(query.eventGroup, await postgresHasGameFormatColumn())}`;
+  }
 
   // Location filtering using bounding box pre-filter + Haversine refinement
   if (hasLocationFilter) {
@@ -244,6 +254,22 @@ async function getEventsPostgres(query: EventQuery, offset: number, limit: numbe
   };
 }
 
+// Whether the events table has the game_format column yet (infrastructure/init.sql
+// adds it; a database created from an older init.sql does not have it until the
+// ALTER statements there are run). Only a positive answer is remembered.
+let postgresGameFormatColumn = false;
+
+async function postgresHasGameFormatColumn(): Promise<boolean> {
+  if (!postgresGameFormatColumn) {
+    const result = await getPool().query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = current_schema() AND table_name = 'events' AND column_name = 'game_format'`
+    );
+    postgresGameFormatColumn = result.rows.length > 0;
+  }
+  return postgresGameFormatColumn;
+}
+
 export async function getEventById(id: string): Promise<Event | null> {
   if (useDynamoDB()) {
     return getEventByIdDynamoDB(id);
@@ -275,6 +301,9 @@ function mapRowToEvent(row: Record<string, unknown>): Event {
     startTime: row.start_time as string | null,
     endDate: row.end_date ? new Date(row.end_date as string) : null,
     eventType: row.event_type as string | null,
+    // Undefined when the column does not exist yet, NULL on rows scraped before it did
+    gameFormat: (row.game_format as string | null | undefined) ?? null,
+    playerFormat: (row.player_format as string | null | undefined) ?? null,
     organizer: row.organizer as string | null,
     playerCount: row.player_count as number | null,
     capacity: row.capacity as number | null,

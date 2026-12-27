@@ -66,9 +66,36 @@ npm test              # Run all tests (Vitest)
 - `page`, `limit` - Pagination
 - `search` - Text search
 - `city`, `state`, `country` - Location filters
-- `eventType` - Event type filter (Summoner Skirmish, Nexus Night)
+- `eventType` - Exact event type name: Nexus Night, Summoner Skirmish, Pre-Rift, Nexus Cup,
+  Challenge Series, Open Play, Learn to Play or Other
+- `eventGroup` - Event group: `limited`, `casual`, `competitive` or `other` (case-insensitive;
+  any other value is a 400). Can be combined with `eventType`.
 - `lat`, `lng`, `radiusKm` - Distance filtering
 - `calendarMode=true` - Return all events in 3-month range
+
+### Event Type, Format and Group
+
+Every event in a response has:
+
+- `eventType` - the exact type name (see above); an unrecognised type from Riot is passed through
+  title-cased
+- `gameFormat` - `Constructed`, `Sealed` or `Draft`, or `null`
+- `playerFormat` - `1v1` or `2v2`, or `null`
+
+`gameFormat` and `playerFormat` are `null` for events stored before the scraper collected them and
+for events whose source does not say.
+
+The group is not stored. It is derived from `eventType` and `gameFormat`, first match wins:
+
+| Group | Rule |
+|-------|------|
+| `limited` | `gameFormat` is Sealed or Draft, or `eventType` is Pre-Rift |
+| `competitive` | `eventType` is Summoner Skirmish, Nexus Cup or Challenge Series |
+| `casual` | `eventType` is Nexus Night, Open Play or Learn to Play |
+| `other` | everything else |
+
+So a draft Nexus Cup is `limited`, and a constructed one is `competitive`. The rule lives in
+`backend/src/models/eventGroup.ts` and `frontend/src/utils/eventGroups.ts`; keep the two in step.
 
 ## Architecture
 

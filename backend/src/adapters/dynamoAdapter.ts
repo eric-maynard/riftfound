@@ -17,6 +17,7 @@ import {
   ScanCommand,
 } from '../config/dynamodb.js';
 import type { Event, EventQuery } from '../models/event.js';
+import { eventGroup } from '../models/eventGroup.js';
 import geohash from 'ngeohash';
 
 // DynamoDB Event item structure
@@ -42,6 +43,9 @@ export interface DynamoEventItem {
   startTime: string | null;
   endDate: string | null;
   eventType: string | null;
+  // Absent on items written before the scraper stored them
+  gameFormat?: string | null;
+  playerFormat?: string | null;
   organizer: string | null;
   playerCount: number | null;
   capacity: number | null;
@@ -169,6 +173,8 @@ function mapDynamoItemToEvent(item: DynamoEventItem): Event {
     startTime: item.startTime,
     endDate: item.endDate ? new Date(item.endDate) : null,
     eventType: item.eventType,
+    gameFormat: item.gameFormat ?? null,
+    playerFormat: item.playerFormat ?? null,
     organizer: item.organizer,
     playerCount: item.playerCount,
     capacity: item.capacity,
@@ -481,6 +487,11 @@ export async function getEventsDynamoDB(
   // Event type filter (exact match)
   if (query.eventType) {
     filtered = filtered.filter(e => e.eventType === query.eventType);
+  }
+
+  // Event group filter (limited / casual / competitive / other)
+  if (query.eventGroup) {
+    filtered = filtered.filter(e => eventGroup(e) === query.eventGroup);
   }
 
   // Search filter (name, description, location)
