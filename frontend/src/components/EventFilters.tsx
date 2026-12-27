@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { getLocationSuggestions, geocodeCity, reverseGeocode } from '../services/api';
 import type { GeocodeSuggestion } from '../types/event';
 import TypeSelect from './TypeSelect';
+import type { EventGroupId, EventGroupInfo } from '../utils/eventGroups';
 
 export interface EventFilters {
   location: {
@@ -10,7 +11,7 @@ export interface EventFilters {
     displayName: string;
   } | null;
   distanceMiles: number;
-  format: string | null;
+  format: EventGroupId | null; // event group; kept as `format` for the URL parameter's sake
 }
 
 interface EventFiltersProps {
@@ -18,7 +19,7 @@ interface EventFiltersProps {
   appliedFilters: EventFilters;
   onFiltersChange: (filters: EventFilters) => void;
   onSearch: (filtersOverride?: EventFilters) => void;
-  availableFormats: string[];
+  availableFormats: readonly EventGroupInfo[];
   useKilometers?: boolean;
   showFullEvents: boolean;
   onToggleShowFullEvents: () => void;
@@ -257,7 +258,7 @@ function EventFiltersComponent({ filters, appliedFilters, onFiltersChange, onSea
     });
   };
 
-  const handleFormatChange = (value: string | null) => {
+  const handleFormatChange = (value: EventGroupId | null) => {
     onFiltersChange({
       ...filters,
       format: value,

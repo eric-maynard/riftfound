@@ -17,8 +17,10 @@ src/
 │   └── EventDetailPage.tsx
 ├── services/
 │   └── api.ts            # API client functions
-└── types/
-    └── event.ts          # TypeScript interfaces
+├── types/
+│   └── event.ts          # TypeScript interfaces
+└── utils/
+    └── eventGroups.ts    # Event groups: list, colours, grouping rule, badges
 ```
 
 ## Key Components
@@ -32,7 +34,7 @@ src/
 - `fixedWeekCount={false}` prevents extra rows
 
 ### EventFilters
-- Format: dropdown (All, Constructed, Sealed, Draft, Multiplayer)
+- Type: dropdown of event groups (Any, Competitive, Casual, Limited, Other), sent as `eventGroup`
 - Distance: dropdown (Any, 5mi, 10mi, 25mi, 50mi, 100mi)
 - Location: text input + "Use my current location" link
 - Active filter shown as pill with Clear button
@@ -46,6 +48,6 @@ src/
 
 ## API Integration
 
-- `getEvents({ calendarMode: true, lat, lng, radiusKm, eventType })`
+- `getEvents({ calendarMode: true, lat, lng, radiusKm, eventGroup })`
 - Frontend uses miles, converts to km before API call (`miles * 1.60934`)
 - `geocodeCity(query)` for location search

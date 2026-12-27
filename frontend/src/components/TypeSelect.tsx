@@ -1,24 +1,17 @@
 import { useState, useRef, useEffect } from 'react';
-
-// Event type colors (must match CalendarPage.tsx)
-const TYPE_COLORS: Record<string, string> = {
-  'Nexus Night': '#bd93f9',      // Purple
-  'Summoner Skirmish': '#ff79c6', // Pink
-  'Pre-Rift': '#73d393',          // Soft pastel green
-  'Other': '#6272a4',             // Muted blue-grey
-};
+import type { EventGroupId, EventGroupInfo } from '../utils/eventGroups';
 
 interface TypeSelectProps {
-  value: string | null;
-  options: string[];
-  onChange: (value: string | null) => void;
+  value: EventGroupId | null;
+  options: readonly EventGroupInfo[];
+  onChange: (value: EventGroupId | null) => void;
 }
 
-function ColorDot({ type }: { type: string }) {
+function ColorDot({ color }: { color: string }) {
   return (
     <span
       className="type-color-dot"
-      style={{ backgroundColor: TYPE_COLORS[type] || '#6272a4' }}
+      style={{ backgroundColor: color }}
     />
   );
 }
@@ -51,10 +44,12 @@ function TypeSelect({ value, options, onChange }: TypeSelectProps) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleSelect = (optionValue: string | null) => {
+  const handleSelect = (optionValue: EventGroupId | null) => {
     onChange(optionValue);
     setIsOpen(false);
   };
+
+  const selected = options.find((opt) => opt.id === value);
 
   return (
     <div className="type-select" ref={containerRef}>
@@ -66,17 +61,17 @@ function TypeSelect({ value, options, onChange }: TypeSelectProps) {
         aria-expanded={isOpen}
       >
         <span className="type-select-value">
-          {value ? (
+          {selected ? (
             <>
-              {value}
-              <ColorDot type={value} />
+              {selected.label}
+              <ColorDot color={selected.color} />
             </>
           ) : (
             <>
               Any
               <span className="type-color-dots">
                 {options.map((opt) => (
-                  <ColorDot key={opt} type={opt} />
+                  <ColorDot key={opt.id} color={opt.color} />
                 ))}
               </span>
             </>
@@ -96,20 +91,20 @@ function TypeSelect({ value, options, onChange }: TypeSelectProps) {
             <span>Any</span>
             <span className="type-color-dots">
               {options.map((opt) => (
-                <ColorDot key={opt} type={opt} />
+                <ColorDot key={opt.id} color={opt.color} />
               ))}
             </span>
           </div>
           {options.map((option) => (
             <div
-              key={option}
-              className={`type-select-option ${value === option ? 'selected' : ''}`}
-              onClick={() => handleSelect(option)}
+              key={option.id}
+              className={`type-select-option ${value === option.id ? 'selected' : ''}`}
+              onClick={() => handleSelect(option.id)}
               role="option"
-              aria-selected={value === option}
+              aria-selected={value === option.id}
             >
-              <span>{option}</span>
-              <ColorDot type={option} />
+              <span>{option.label}</span>
+              <ColorDot color={option.color} />
             </div>
           ))}
         </div>

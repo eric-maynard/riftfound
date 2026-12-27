@@ -1,4 +1,5 @@
 import type { Event } from '../types/event';
+import { eventBadges, eventColor } from '../utils/eventGroups';
 
 interface EventTooltipProps {
   event: Event;
@@ -99,14 +100,14 @@ function EventTooltip({ event, position, isMobile, onClose }: EventTooltipProps)
           <p>{location}</p>
         )}
 
-        <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.25rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 0.75rem', marginTop: '0.25rem' }}>
           {event.eventType && (
-            <span className="format-tag" style={{
-              backgroundColor: event.eventType === 'Summoner Skirmish' ? '#ff79c6' :
-                              event.eventType === 'Nexus Night' ? '#bd93f9' :
-                              event.eventType === 'Pre-Rift' ? '#73d393' : '#6272a4'
-            }}>{event.eventType}</span>
+            <span className="format-tag" style={{ backgroundColor: eventColor(event) }}>{event.eventType}</span>
           )}
+
+          {eventBadges(event).map((badge) => (
+            <span key={badge} className="event-badge">{badge}</span>
+          ))}
 
           {(event.playerCount !== null || event.capacity !== null) && (() => {
             const players = event.playerCount ?? 0;

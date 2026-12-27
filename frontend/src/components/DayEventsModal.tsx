@@ -1,4 +1,5 @@
 import type { Event } from '../types/event';
+import { eventBadges, eventColor } from '../utils/eventGroups';
 
 interface DayEventsModalProps {
   date: Date;
@@ -8,14 +9,6 @@ interface DayEventsModalProps {
   isCloseDisabled?: () => boolean; // Called at click time to check if close should be prevented
   backdropDisabled?: boolean; // When true, backdrop pointer events are disabled entirely
 }
-
-// Colors per event type (Dracula palette)
-const EVENT_COLORS: Record<string, string> = {
-  'Nexus Night': '#bd93f9',
-  'Summoner Skirmish': '#ff79c6',
-  'Pre-Rift': '#73d393',
-  'Other': '#6272a4',
-};
 
 function formatTime(event: Event): string {
   const date = new Date(event.startDate);
@@ -50,7 +43,7 @@ function DayEventsModal({ date, events, onClose, onEventClick, isCloseDisabled, 
         <div className="day-events-header">{dateStr}</div>
         <div className="day-events-list">
           {events.map((event) => {
-            const color = EVENT_COLORS[event.eventType || 'Other'] || EVENT_COLORS['Other'];
+            const color = eventColor(event);
             const shop = event.organizer || event.city || 'Event';
             return (
               <button
@@ -59,7 +52,10 @@ function DayEventsModal({ date, events, onClose, onEventClick, isCloseDisabled, 
                 onClick={() => onEventClick(event)}
                 style={{ backgroundColor: color }}
               >
-                {formatTime(event)} | {shop}
+                <span className="day-event-text">{formatTime(event)} | {shop}</span>
+                {eventBadges(event).map((badge) => (
+                  <span key={badge} className="event-badge">{badge}</span>
+                ))}
               </button>
             );
           })}

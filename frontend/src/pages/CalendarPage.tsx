@@ -10,6 +10,7 @@ import type { Event } from '../types/event';
 import EventFilters, { type EventFilters as Filters } from '../components/EventFilters';
 import EventTooltip from '../components/EventTooltip';
 import DayEventsModal from '../components/DayEventsModal';
+import { EVENT_GROUPS, eventColor, parseGroupFilter } from '../utils/eventGroups';
 
 // Miles to km conversion
 const MILES_TO_KM = 1.60934;
@@ -22,17 +23,6 @@ const DEFAULT_LOCATION = {
 };
 
 const DEFAULT_DISTANCE_MILES = 25;
-
-// Event categories inferred from event names (Summoner Skirmish first)
-const AVAILABLE_FORMATS = ['Summoner Skirmish', 'Nexus Night', 'Pre-Rift', 'Other'];
-
-// Colors per event type (Dracula palette)
-const EVENT_COLORS: Record<string, string> = {
-  'Nexus Night': '#bd93f9',      // Purple
-  'Summoner Skirmish': '#ff79c6', // Pink
-  'Pre-Rift': '#73d393',          // Soft pastel green
-  'Other': '#6272a4',             // Muted blue-grey
-};
 
 interface CalendarEvent {
   id: string;
@@ -233,8 +223,11 @@ function parseFiltersFromURL(searchParams: URLSearchParams): Partial<Filters> | 
     }
   }
 
-  if (format && AVAILABLE_FORMATS.includes(format)) {
-    filters.format = format;
+  // `format` holds an event group. Links shared before the groups existed hold an
+  // event type name instead ('Nexus Night', ...), which maps to its group.
+  const group = parseGroupFilter(format);
+  if (group) {
+    filters.format = group;
   }
 
   return filters;
@@ -483,7 +476,7 @@ function CalendarPage() {
             radiusKm,
           }),
           ...(appliedFilters.format && {
-            eventType: appliedFilters.format,
+            eventGroup: appliedFilters.format,
           }),
         });
         setEvents(response.data);
@@ -621,7 +614,7 @@ function CalendarPage() {
 
   // Convert events to FullCalendar format
   const calendarEvents: CalendarEvent[] = displayEvents.map((event) => {
-    const color = EVENT_COLORS[event.eventType || 'Other'] || EVENT_COLORS['Other'];
+    const color = eventColor(event);
     return {
       id: event.id,
       title: formatEventTitle(event, isMobile),
@@ -764,7 +757,7 @@ function CalendarPage() {
           appliedFilters={appliedFilters}
           onFiltersChange={setStagedFilters}
           onSearch={handleSearch}
-          availableFormats={AVAILABLE_FORMATS}
+          availableFormats={EVENT_GROUPS}
           useKilometers={settings.useKilometers}
           showFullEvents={settings.showFullEvents}
           onToggleShowFullEvents={handleToggleShowFullEvents}

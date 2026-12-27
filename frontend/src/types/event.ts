@@ -14,6 +14,9 @@ export interface Event {
   startTime: string | null;
   endDate: string | null;
   eventType: string | null;
+  // Optional: events cached before these existed, and old API responses, lack them
+  gameFormat?: string | null; // 'Constructed' | 'Sealed' | 'Draft'
+  playerFormat?: string | null; // '1v1' | '2v2'
   organizer: string | null;
   playerCount: number | null;
   capacity: number | null;
@@ -58,6 +61,7 @@ export interface EventFilters {
   startDateTo?: string;
   search?: string;
   eventType?: string;
+  eventGroup?: string; // limited | casual | competitive | other
   // Location-based filtering
   lat?: number;
   lng?: number;
