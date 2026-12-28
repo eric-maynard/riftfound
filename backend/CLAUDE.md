@@ -40,7 +40,9 @@ src/
 ## API Endpoints
 
 - `GET /api/events` - List events with filtering
-  - Query params: `page`, `limit`, `city`, `state`, `country`, `search`, `eventType`
+  - Query params: `page`, `limit`, `city`, `state`, `country`, `search`, `eventType`, `eventGroup`
+  - `eventType` is an exact match on the type name; `eventGroup` is `limited` | `casual` |
+    `competitive` | `other`, derived from `eventType` + `gameFormat` (`models/eventGroup.ts`)
   - Location filtering: `lat`, `lng`, `radiusKm`
   - `calendarMode=true`: Returns all events in 3-month range, ignores pagination
 - `GET /api/events/:id` - Single event
