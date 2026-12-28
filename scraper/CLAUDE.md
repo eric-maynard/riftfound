@@ -1634,6 +1634,46 @@ opponents' ratings being known exactly. So the profile carries two numbers -
 comparisons across them. For a two-player island the second collapses to the
 prior SD, which is the honest statement.
 
+### Rating history is the running curve, not the smoothed one
+
+`fitRunning` in `whr.ts`, called from `snapshot.ts` for the players who clear
+the publishing bar. **A `RATING#` history point is the player's rating as it
+stood after that day**: the same posterior, maximised over the player's own
+block, using only their games up to and including that day, with opponents held
+at the full fit's ratings. The last point is the published rating exactly.
+
+It replaced publishing `fit.ratings[p][t]`, the smoothed curve, because that
+curve cannot move at this drift. The Wiener coupling between two play days has
+precision `1 / (4 / 173.7)^2 = 1,886` per day in natural units against at most
+0.25 for one game's likelihood, so every point is the final estimate and its
+margin already knows the whole record. Measured on production on 2026-12-28,
+twelve ladder players, reproduced to within a point from their public match
+logs:
+
+| | smoothed (what was published) | running (what is published now) |
+|---|---|---|
+| 47-1 player, first -> last point | 1692.0 +/-74.3 -> 1694.8 +/-75.5 | 1378.0 +/-122.1 -> 1695.0 +/-75.5 |
+| 14-1 player, first -> last point | 1500.0 +/-89.4 -> 1500.0 +/-89.5 | 1433.5 +/-109.2 -> 1499.4 +/-89.5 |
+| whole-history span, 12 players | 0.1 to 5.0 points | 66 to 317 points |
+| days whose movement rounds to 0 | nearly all | 2 of 108 |
+
+So the chart read as a flat line, the per-day movement beside the match log
+read `0` on every day after the first, and the margin never narrowed - which is
+what "pegged to an elo" was. The ladder itself was not the problem and is
+untouched: `fitRunning` reads the fit and writes nothing back, so ratings,
+ranks, verdicts and held-out predictions are byte-identical with it.
+
+Two things it is not. It is **not sequential Elo**: there is no K-factor and no
+stored state, a refit recomputes every point, and a point can still move later
+when an opponent's rating is revised. And it is **not a per-match figure**: the
+time axis is still the day, and the match log is write-once per event, so a
+delta stored on a match row would go stale on the next refit.
+
+`rankingRunning.test.ts` pins it: a winning run climbs and a losing run falls
+day by day, the margin narrows with games, the history ends on the published
+rating, a two-game player is still withheld, and a 14-1 player sits about 300
+above the 1200 anchor having climbed there.
+
 ### Where the scale is anchored
 
 An unrated player sits at **1200**, not 1500. `RANKING_ELO_ORIGIN` (default

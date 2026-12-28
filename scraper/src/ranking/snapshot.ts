@@ -35,7 +35,7 @@
 
 import { MatchResult, sliceMatches, type ObservationSet } from './observations.js';
 import { findComponents, venueKey, type ComponentAssignment, type ComponentVenue } from './graph.js';
-import { fitWhr, latestRating, natToElo, ELO_PER_NAT, type WhrFit, type WhrOptions } from './whr.js';
+import { fitRunning, fitWhr, latestRating, natToElo, ELO_PER_NAT, type WhrFit, type WhrOptions } from './whr.js';
 import { DEFAULT_SET_CARRY_OPTIONS, SetCarry, type CarryCounts, type SetCarryOptions } from './carry.js';
 import { sceneLookup, type SceneAssignment } from './scenes.js';
 import { scenePlace, DEFAULT_SCENE_MAP_TOP_VENUES } from './sceneMap.js';
@@ -502,8 +502,32 @@ export function buildSnapshot(
   // Rating history, for rated players only: an unrated player has no chart to
   // draw, and emitting a point per play-day for every one-event attendee would
   // dominate the write volume for nothing.
+  //
+  // **Each point is the rating as it stood after that day**, not the smoothed
+  // curve's value for it. The smoothed curve is conditioned on everything that
+  // came later and, at this model's drift, is a flat line at the final
+  // estimate: a 47-1 player's published history ran 1692.0 -> 1694.8 over 51
+  // games with the margin going 74.3 -> 75.5, so the chart and the per-day
+  // movement beside the match log both said nothing ever moved. The running
+  // curve starts near the anchor, moves with each day's results, narrows as
+  // games accumulate, and ends on the published rating exactly. See
+  // `fitRunning` in whr.ts for what it holds fixed and why.
   const history: PlayerRatingPoint[] = [];
   for (const scopeFit of scopeFits) {
+    const charted = new Uint8Array(playerCount);
+    for (let p = 0; p < playerCount; p++) {
+      const points = scopeFit.fit.days[p];
+      if (!points || points.length === 0) continue;
+      const decision = verdict(
+        scopeFit.fit.gamesPlayed[p],
+        latestRating(scopeFit.fit, p).sigma * ELO_PER_NAT,
+        components.componentSizes[p],
+        options
+      );
+      if (decision.rated) charted[p] = 1;
+    }
+    const running = fitRunning(scopeFit.observations, scopeFit.fit, p => charted[p] === 1);
+
     const perDay = new Map<number, Map<number, { matches: number; games: number }>>();
     for (let i = 0; i < scopeFit.observations.playerA.length; i++) {
       const day = scopeFit.observations.events[scopeFit.observations.event[i]].day;
@@ -519,16 +543,11 @@ export function buildSnapshot(
     }
 
     for (let p = 0; p < playerCount; p++) {
+      if (!charted[p]) continue;
       const points = scopeFit.fit.days[p];
-      if (!points || points.length === 0) continue;
-      const { sigma } = latestRating(scopeFit.fit, p);
-      const decision = verdict(
-        scopeFit.fit.gamesPlayed[p],
-        sigma * ELO_PER_NAT,
-        components.componentSizes[p],
-        options
-      );
-      if (!decision.rated) continue;
+      const runningRatings = running.ratings[p];
+      const runningSigmas = running.sigmas[p];
+      if (!runningRatings || !runningSigmas) continue;
       let cumulativeMatches = 0;
       let cumulativeGames = 0;
       const byDay = perDay.get(p);
@@ -541,8 +560,8 @@ export function buildSnapshot(
           playerId: observations.players[p],
           scope: scopeFit.scope,
           date: utcDate(new Date(day * 86_400_000)),
-          rating: round(natToElo(scopeFit.fit.ratings[p][t], scopeFit.fit.options.eloOrigin)),
-          uncertainty: round(scopeFit.fit.sigmas[p][t] * ELO_PER_NAT),
+          rating: round(natToElo(runningRatings[t], scopeFit.fit.options.eloOrigin)),
+          uncertainty: round(runningSigmas[t] * ELO_PER_NAT),
           matchesPlayed: cumulativeMatches,
           gamesPlayed: cumulativeGames,
         });

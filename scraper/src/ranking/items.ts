@@ -198,6 +198,13 @@ export interface PlayerRatingPoint {
   scope: string;
   /** `YYYY-MM-DD`, the UTC day of the events that produced this point. */
   date: string;
+  /**
+   * The rating as it stood **after this day** - fitted on the player's games
+   * up to and including it, opponents at the full fit's ratings - and its
+   * margin at that point. Not the smoothed curve's value for the day, which is
+   * a flat line at the final estimate. The last point of a scope is the
+   * published rating exactly. See `fitRunning` in whr.ts.
+   */
   rating: number;
   uncertainty: number;
   /** Cumulative within the scope, up to and including this day. */
