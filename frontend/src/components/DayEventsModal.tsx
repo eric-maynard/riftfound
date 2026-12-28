@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Event } from '../types/event';
-import { eventColor } from '../lib/eventColors';
+import { eventBadges, eventColor } from '../lib/eventGroups';
 import EventTrophyLink from './EventTrophyLink';
 
 /**
@@ -170,13 +170,16 @@ function DayEventsModal({
         </div>
         <div className="day-events-list">
           {events.map((event) => {
-            const color = eventColor(event.eventType);
+            const color = eventColor(event);
             const shop = event.organizer || event.city || 'Event';
             const hasTournament = tournamentIds?.has(event.externalId) ?? false;
             return (
               <div key={event.id} className="day-event-row" style={{ backgroundColor: color }}>
                 <button className="day-event-item" onClick={() => onEventClick(event)}>
-                  {formatTime(event)} | {shop}
+                  <span className="day-event-text">{formatTime(event)} | {shop}</span>
+                  {eventBadges(event).map((badge) => (
+                    <span key={badge} className="event-badge">{badge}</span>
+                  ))}
                 </button>
                 {hasTournament && (
                   <EventTrophyLink

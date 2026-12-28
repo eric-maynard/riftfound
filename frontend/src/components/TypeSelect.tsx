@@ -1,17 +1,17 @@
 import { useState, useRef, useEffect } from 'react';
-import { eventColor } from '../lib/eventColors';
+import type { EventGroupId, EventGroupInfo } from '../lib/eventGroups';
 
 interface TypeSelectProps {
-  value: string | null;
-  options: string[];
-  onChange: (value: string | null) => void;
+  value: EventGroupId | null;
+  options: readonly EventGroupInfo[];
+  onChange: (value: EventGroupId | null) => void;
 }
 
-function ColorDot({ type }: { type: string }) {
+function ColorDot({ color }: { color: string }) {
   return (
     <span
       className="type-color-dot"
-      style={{ backgroundColor: eventColor(type) }}
+      style={{ backgroundColor: color }}
     />
   );
 }
@@ -44,10 +44,12 @@ function TypeSelect({ value, options, onChange }: TypeSelectProps) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleSelect = (optionValue: string | null) => {
+  const handleSelect = (optionValue: EventGroupId | null) => {
     onChange(optionValue);
     setIsOpen(false);
   };
+
+  const selected = options.find((opt) => opt.id === value);
 
   return (
     <div className="type-select" ref={containerRef}>
@@ -59,17 +61,17 @@ function TypeSelect({ value, options, onChange }: TypeSelectProps) {
         aria-expanded={isOpen}
       >
         <span className="type-select-value">
-          {value ? (
+          {selected ? (
             <>
-              {value}
-              <ColorDot type={value} />
+              {selected.label}
+              <ColorDot color={selected.color} />
             </>
           ) : (
             <>
               Any
               <span className="type-color-dots">
                 {options.map((opt) => (
-                  <ColorDot key={opt} type={opt} />
+                  <ColorDot key={opt.id} color={opt.color} />
                 ))}
               </span>
             </>
@@ -89,20 +91,20 @@ function TypeSelect({ value, options, onChange }: TypeSelectProps) {
             <span>Any</span>
             <span className="type-color-dots">
               {options.map((opt) => (
-                <ColorDot key={opt} type={opt} />
+                <ColorDot key={opt.id} color={opt.color} />
               ))}
             </span>
           </div>
           {options.map((option) => (
             <div
-              key={option}
-              className={`type-select-option ${value === option ? 'selected' : ''}`}
-              onClick={() => handleSelect(option)}
+              key={option.id}
+              className={`type-select-option ${value === option.id ? 'selected' : ''}`}
+              onClick={() => handleSelect(option.id)}
               role="option"
-              aria-selected={value === option}
+              aria-selected={value === option.id}
             >
-              <span>{option}</span>
-              <ColorDot type={option} />
+              <span>{option.label}</span>
+              <ColorDot color={option.color} />
             </div>
           ))}
         </div>

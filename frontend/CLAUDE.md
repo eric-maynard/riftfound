@@ -12,11 +12,11 @@ src/
 ├── components/
 │   ├── Layout.tsx        # Mode switch + persistent calendar mount
 │   ├── ModeSwitch.tsx    # The mark itself, switching Event View / Rankings
-│   ├── EventFilters.tsx  # Format dropdown, distance dropdown, location search
+│   ├── EventFilters.tsx  # Event-group dropdown, distance dropdown, location search
 │   ├── EventTooltip.tsx  # Hover card for events
 │   ├── SceneSelect.tsx   # Scene picker: a field that opens a list+map split pane
 │   ├── SetScope.tsx      # Set scope as a segmented control
-│   ├── TypeSelect.tsx    # Event-type picker with the chip colour dots
+│   ├── TypeSelect.tsx    # Event-group picker with the chip colour dots
 │   ├── RecordBar.tsx     # W-L-D counts with a filled record bar
 │   ├── FormStrip.tsx     # Recent form as lettered result pips
 │   ├── DayEventsModal.tsx  # The day list, as a dialog, on every width
@@ -37,7 +37,7 @@ src/
 │   ├── tournament.ts     # Pure helpers for the event page, incl. its scene line
 │   ├── calendarDates.ts  # FullCalendar date markers -> local dates
 │   ├── calendarGrid.ts   # Day counts, a date cell's name, hover-card placement
-│   ├── eventColors.ts    # One chip colour per event type, measured
+│   ├── eventGroups.ts    # Event groups: the rule, the filter values, one measured chip colour each
 │   └── geolocation.ts    # "Use my current location" as a pure state machine
 ├── hooks/
 │   └── useCurrentLocation.ts  # The browser half of it (permission, fix, name)
@@ -1419,7 +1419,11 @@ own element and invisible to that test.
   section, which is exactly what the flag exists to prevent.
 
 ### EventFilters
-- Format: dropdown (All, Constructed, Sealed, Draft, Multiplayer)
+- Type: dropdown of the event groups (Any, Competitive, Casual, Limited, Other).
+  It sends `eventGroup` to the API. The `format=` URL parameter holds the group
+  id; a link shared before the groups existed holds a type name ('Nexus Night',
+  'Summoner Skirmish', 'Pre-Rift', 'Other') and is mapped to that type's group
+  by `parseGroupFilter` rather than dropped.
 - Distance: dropdown (Any, 5mi, 10mi, 25mi, 50mi, 100mi)
 - Location: text input + a **"Use my current location" button**
 - Active filter shown as pill with Clear button
@@ -1499,7 +1503,7 @@ call it.
   3.59:1 on the page ground. Likewise `--color-green-text` for the win chip.
 - A chip's ink must contrast with its own tint, not with the page: the W/L chips
   used the saturated hue on an 18% wash of the same hue.
-- **The event-type chips live in `lib/eventColors.ts`**, once, rather than in
+- **The event-group chips live in `lib/eventGroups.ts`**, once, rather than in
   four copies with comments saying they had to match. Their ink is
   `--fc-event-text-color` / `.day-event-item`'s `--color-bg` `#363b43`:
   `#bd93f9` 4.67:1, `#ff79c6` 4.72:1, `#73d393` 6.15:1, `#9ea8c7` 4.77:1.
