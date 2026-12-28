@@ -408,6 +408,19 @@ describe('best candidate selection', () => {
     expect(findDuplicate(riot, buildDedupeIndex([nexus, preRift]))?.id).toBe('2');
   });
 
+  it('treats two of the newer categories as a conflict without any list to maintain', () => {
+    // Same shop, same minute: a paid Nexus Cup and a free Nexus Night are two events.
+    const uvs = { ...base, id: '1', eventType: 'Nexus Night', price: 'Free' };
+    const riot = { ...base, id: 'prb-1', eventType: 'Nexus Cup', price: '$25.00' };
+    expect(looksLikeDifferentEvent(riot, uvs)).toBe(true);
+    expect(splitDuplicates([riot], buildDedupeIndex([uvs])).matched).toHaveLength(0);
+
+    // Agreeing on the new category still merges, whatever the price says.
+    const uvsCup = { ...uvs, eventType: 'Nexus Cup' };
+    expect(looksLikeDifferentEvent(riot, uvsCup)).toBe(false);
+    expect(findDuplicate(riot, buildDedupeIndex([uvsCup]))?.id).toBe('1');
+  });
+
   it('treats "Other" as unclassified rather than a conflicting category', () => {
     const uvs = { ...base, id: '1', eventType: 'Other', price: 'Free' };
     const riot = { ...base, id: 'prb-1', eventType: 'Nexus Night', price: '$5.00' };

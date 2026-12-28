@@ -150,6 +150,12 @@ export interface DynamoEventItem {
    * backfilled.
    */
   playFormat: string | null;
+  /**
+   * Riot's `RiftboundTournamentConfig.playerFormat`, verbatim (`ONE_V_ONE`,
+   * `TWO_V_TWO`). Optional on the item for the same reason: rows written before
+   * it existed have no such attribute, which reads as null.
+   */
+  playerFormat?: string | null;
   shopId: number | null;
   shopExternalId: number | null;
   shopName: string | null;
@@ -231,6 +237,10 @@ export function hasEventChanged(existing: DynamoEventItem, newItem: DynamoEventI
     // sweep. (existing has no attribute at all on pre-migration rows, hence the
     // ?? null on both sides.)
     (existing.playFormat ?? null) !== (newItem.playFormat ?? null) ||
+    // Same again for the player format: missing attribute == null, so a row
+    // with no player format is not rewritten just to store a null, and one that
+    // has since gained a value is.
+    (existing.playerFormat ?? null) !== (newItem.playerFormat ?? null) ||
     existing.shopId !== newItem.shopId ||
     existing.shopName !== newItem.shopName ||
     existing.shopLatitude !== newItem.shopLatitude ||
@@ -496,6 +506,7 @@ export async function upsertEventWithStoreDynamoDB(
     imageUrl: event.imageUrl ?? null,
     sources: event.sources?.length ? event.sources : null,
     playFormat: event.playFormat ?? null,
+    playerFormat: event.playerFormat ?? null,
     shopId: storeInfo?.id ?? null,
     shopExternalId: storeInfo?.id ?? null,
     shopName: storeInfo?.name ?? null,
@@ -748,7 +759,7 @@ async function loadEventSummariesForDates(dates: string[]): Promise<StoredEventS
         ExpressionAttributeValues: { ':pk': `DATE#${date}` },
         ProjectionExpression:
           'externalId, #name, latitude, longitude, startDate, eventType, #url, playerCount, #capacity, price, sources, ' +
-          'playFormat, ' +
+          'playFormat, playerFormat, ' +
           'createdAt, shopExternalId, shopName, shopLatitude, shopLongitude',
         // name, url and capacity are DynamoDB reserved words
         ExpressionAttributeNames: { '#url': 'url', '#name': 'name', '#capacity': 'capacity' },
@@ -769,6 +780,7 @@ async function loadEventSummariesForDates(dates: string[]): Promise<StoredEventS
           price: (item.price as string | null) ?? null,
           sources: (item.sources as string[] | null) ?? null,
           playFormat: (item.playFormat as string | null) ?? null,
+          playerFormat: (item.playerFormat as string | null) ?? null,
           createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : null,
           shopExternalId: (item.shopExternalId as number | null) ?? null,
           shopName: (item.shopName as string | null) ?? null,

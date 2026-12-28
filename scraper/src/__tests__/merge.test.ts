@@ -117,6 +117,24 @@ describe('mergeEventRecords', () => {
     ).toBe('CONSTRUCTED');
   });
 
+  it("takes Riot's player format on the same terms as its event format", () => {
+    const merged = mergeEventRecords(
+      uvsEvent(),
+      playriftboundEvent({ eventType: 'Nexus Cup', playFormat: 'LIMITED_DRAFT', playerFormat: 'TWO_V_TWO' })
+    );
+    expect(merged.eventType).toBe('Nexus Cup');
+    expect(merged.playFormat).toBe('LIMITED_DRAFT');
+    expect(merged.playerFormat).toBe('TWO_V_TWO');
+
+    // An incumbent value is not wiped by a node that arrives without one, and
+    // a pair that never had one is simply null (records built before the field
+    // existed carry no such key at all).
+    expect(
+      mergeEventRecords(uvsEvent({ playerFormat: 'TWO_V_TWO' }), playriftboundEvent({ playerFormat: null })).playerFormat
+    ).toBe('TWO_V_TWO');
+    expect(mergeEventRecords(uvsEvent(), playriftboundEvent()).playerFormat).toBeNull();
+  });
+
   it('never lets a missing Riot format wipe one already on the row', () => {
     // The incumbent value came from an earlier sweep; it cannot be recaptured
     // once the event is in the past, so a null must not overwrite it.

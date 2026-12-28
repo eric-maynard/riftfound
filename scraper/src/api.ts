@@ -97,27 +97,37 @@ function parseCityFromAddress(fullAddress: string, storeCity: string | null, sto
 
 const PRE_RIFT_RE = /pre[\s-]?rift/i;
 
+// Checked in this order, after Pre-Rift. The original names come first so no
+// event that is classified today changes category. The strings are the ones
+// mapEventType (sources/playriftbound.ts) produces for the same tiers.
+const CATEGORY_PHRASES: [phrase: string, category: string][] = [
+  ['summoner skirmish', 'Summoner Skirmish'],
+  ['nexus night', 'Nexus Night'],
+  ['nexus cup', 'Nexus Cup'],
+  ['challenge series', 'Challenge Series'],
+  ['learn to play', 'Learn to Play'],
+  ['open play', 'Open Play'],
+];
+
+function categoryFromText(text: string): string | null {
+  if (PRE_RIFT_RE.test(text)) return 'Pre-Rift';
+  const lower = text.toLowerCase();
+  for (const [phrase, category] of CATEGORY_PHRASES) {
+    if (lower.includes(phrase)) return category;
+  }
+  return null;
+}
+
 function inferEventCategory(name: string, description: string | null): string {
   // Infer category from event name and description
-  const text = `${name} ${description || ''}`;
-  const lower = text.toLowerCase();
-
-  if (PRE_RIFT_RE.test(text)) return 'Pre-Rift';
-  if (lower.includes('summoner skirmish')) return 'Summoner Skirmish';
-  if (lower.includes('nexus night')) return 'Nexus Night';
-
-  return 'Other';
+  return categoryFromText(`${name} ${description || ''}`) ?? 'Other';
 }
 
 // Map from template UUID to event category
 let templateCategoryMap: Map<string, string> = new Map();
 
 function categoryFromTemplateName(templateName: string): string | null {
-  const lower = templateName.toLowerCase();
-  if (PRE_RIFT_RE.test(templateName)) return 'Pre-Rift';
-  if (lower.includes('summoner skirmish')) return 'Summoner Skirmish';
-  if (lower.includes('nexus night')) return 'Nexus Night';
-  return null;
+  return categoryFromText(templateName);
 }
 
 /**

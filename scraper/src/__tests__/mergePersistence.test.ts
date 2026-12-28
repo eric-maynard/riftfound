@@ -40,6 +40,14 @@ describe('preserveMergedFields', () => {
     expect(mergedFieldChanges(mergedRow, result)).toBeNull();
   });
 
+  it("keeps Riot's player format when the UVS pass re-writes a merged row", () => {
+    const merged = { ...mergedRow, eventType: 'Nexus Cup', playFormat: 'LIMITED_DRAFT', playerFormat: 'TWO_V_TWO' };
+    const result = preserveMergedFields({ ...uvsWrite, playerFormat: null }, merged, START);
+    expect(result.playFormat).toBe('LIMITED_DRAFT');
+    expect(result.playerFormat).toBe('TWO_V_TWO');
+    expect(mergedFieldChanges(merged, result)).toBeNull();
+  });
+
   it('lets UVS values win where they are present', () => {
     const result = preserveMergedFields({ ...uvsWrite, price: '$45.00', playerCount: 14 }, mergedRow, START);
     expect(result.price).toBe('$45.00');
@@ -66,6 +74,14 @@ describe('mergedFieldChanges', () => {
       playFormat: 'SEALED',
       sources: ['uvs', 'playriftbound'],
     });
+  });
+
+  it('writes the player format onto a stored row that predates it', () => {
+    // mergedRow has no playerFormat key at all, like an item written before the field.
+    expect(mergedFieldChanges(mergedRow, { ...mergedRow, playerFormat: 'TWO_V_TWO' })).toEqual({
+      playerFormat: 'TWO_V_TWO',
+    });
+    expect(mergedFieldChanges(mergedRow, { ...mergedRow, playerFormat: null })).toBeNull();
   });
 
   it('treats undefined and null as equal', () => {
