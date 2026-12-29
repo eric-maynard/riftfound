@@ -16,7 +16,7 @@ import { MAX_AVAILABILITY_IDS, getEvents, getTournamentAvailability } from '../s
 import type { Event } from '../types/event';
 import { dateMarkerToLocalDate, dayStringToLocalDate, localDateKey } from '../lib/calendarDates';
 import { clampCardX, dayEventCounts, dayListLabel } from '../lib/calendarGrid';
-import { eventColor } from '../lib/eventColors';
+import { EVENT_GROUPS, eventColor, parseGroupFilter } from '../lib/eventGroups';
 import EventFilters, { type EventFilters as Filters } from '../components/EventFilters';
 import EventTooltip from '../components/EventTooltip';
 import { isRankingsPreview } from '../lib/preview';
@@ -74,9 +74,6 @@ const DAY_HAS_EVENTS_CLASS = 'day-has-events';
 const isEventFull = (event: Event): boolean =>
   event.capacity != null && event.capacity > 0 &&
   event.playerCount != null && event.playerCount >= event.capacity;
-
-// Event categories inferred from event names (Summoner Skirmish first)
-const AVAILABLE_FORMATS = ['Summoner Skirmish', 'Nexus Night', 'Pre-Rift', 'Other'];
 
 interface CalendarEvent {
   id: string;
@@ -285,8 +282,11 @@ function parseFiltersFromURL(searchParams: URLSearchParams): Partial<Filters> | 
     }
   }
 
-  if (format && AVAILABLE_FORMATS.includes(format)) {
-    filters.format = format;
+  // `format` holds an event group. Links shared before the groups existed hold an
+  // event type name instead ('Nexus Night', ...), which maps to its group.
+  const group = parseGroupFilter(format);
+  if (group) {
+    filters.format = group;
   }
 
   return filters;
@@ -521,7 +521,7 @@ function CalendarPage({ active = true }: CalendarPageProps) {
             radiusKm,
           }),
           ...(appliedFilters.format && {
-            eventType: appliedFilters.format,
+            eventGroup: appliedFilters.format,
           }),
         });
         setEvents(response.data);
@@ -788,7 +788,7 @@ function CalendarPage({ active = true }: CalendarPageProps) {
 
   // Convert events to FullCalendar format
   const calendarEvents: CalendarEvent[] = displayEvents.map((event) => {
-    const color = eventColor(event.eventType);
+    const color = eventColor(event);
     return {
       id: event.id,
       title: formatEventTitle(event, isMobile),
@@ -1320,7 +1320,7 @@ function CalendarPage({ active = true }: CalendarPageProps) {
           appliedFilters={appliedFilters}
           onFiltersChange={setStagedFilters}
           onSearch={handleSearch}
-          availableFormats={AVAILABLE_FORMATS}
+          availableFormats={EVENT_GROUPS}
           useKilometers={settings.useKilometers}
           showFullEvents={settings.showFullEvents}
           onToggleShowFullEvents={handleToggleShowFullEvents}

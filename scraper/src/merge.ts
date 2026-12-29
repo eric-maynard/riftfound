@@ -24,6 +24,9 @@ import type { ScrapedEvent } from './database.js';
  *                   a UVS write never overwrites it. Null is the normal,
  *                   permanent value on rows Riot has never seen - see
  *                   ScrapedEvent.playFormat.
+ * - `playerFormat` -> Riot, on exactly the same terms: it is Riot's
+ *                   `RiftboundTournamentConfig.playerFormat`, and UVS has no
+ *                   such field.
  * - `playerCount`-> UVS. Riot returns an empty `registrantCounts` for ~70% of
  *                   events, so its count is null 72% of the time. Riot's value
  *                   is only used when UVS has none.
@@ -99,6 +102,7 @@ export function mergeEventRecords<U extends ScrapedEvent, P extends ScrapedEvent
     // the incumbent value is there so a node that happens to arrive without a
     // format cannot wipe one we already captured: it is unbackfillable.
     playFormat: playriftboundEvent.playFormat ?? uvsEvent.playFormat ?? null,
+    playerFormat: playriftboundEvent.playerFormat ?? uvsEvent.playerFormat ?? null,
 
     // UVS wins, Riot only fills the gaps.
     playerCount: uvsEvent.playerCount ?? playriftboundEvent.playerCount ?? null,
@@ -122,6 +126,8 @@ export interface MergeOwnedFields {
   url: string | null;
   /** Riot's event format enum; Riot-owned, so a UVS write must never drop it. */
   playFormat: string | null;
+  /** Riot's player format enum (ONE_V_ONE / TWO_V_TWO); Riot-owned in the same way. */
+  playerFormat: string | null;
   playerCount: number | null;
   capacity: number | null;
   price: string | null;
@@ -168,6 +174,7 @@ export function preserveMergedFields<T extends MergeOwnedInput>(
     // A UVS worker never has a playFormat, so without this every UVS re-write
     // would blank a value that can never be recaptured for a past event.
     playFormat: incoming.playFormat ?? existing.playFormat ?? null,
+    playerFormat: incoming.playerFormat ?? existing.playerFormat ?? null,
     playerCount: incoming.playerCount ?? existing.playerCount ?? null,
     capacity: incoming.capacity ?? existing.capacity ?? null,
     price: incoming.price ?? existing.price ?? null,
@@ -184,7 +191,7 @@ export function mergedFieldChanges(
   merged: MergeOwnedInput
 ): Partial<MergeOwnedFields> | null {
   const changes: Partial<MergeOwnedFields> = {};
-  const scalarKeys = ['eventType', 'url', 'playFormat', 'playerCount', 'capacity', 'price'] as const;
+  const scalarKeys = ['eventType', 'url', 'playFormat', 'playerFormat', 'playerCount', 'capacity', 'price'] as const;
   for (const key of scalarKeys) {
     const before = stored[key] ?? null;
     const after = merged[key] ?? null;

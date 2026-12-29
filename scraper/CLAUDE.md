@@ -281,9 +281,12 @@ read outside the scraper:
    82.8% accurate and Riot's is an enum - but it is a behaviour change, not a
    no-op.
 
-An unrecognised value still falls through to `Other`, and must: the enum
-demonstrably grows, and no record is ever dropped for carrying a value we do not
-know.
+An unrecognised value is title-cased (`SOME_NEW_TYPE` -> `Some New Type`)
+instead of collapsing into `Other`: the enum demonstrably grows, and no record is
+ever dropped - or now renamed - for carrying a value we do not know. Nothing keys
+on the fallback string: a rating tier weight uses its default for any name it does
+not list, and the calendar puts an unlisted type in its grey "Other" group. Only a
+missing value, or one that is not enum-shaped, becomes `Other`.
 
 ### The event format is captured here or nowhere
 
@@ -298,6 +301,16 @@ filter, and that filter actually filters `eventType` (All / Constructed / Sealed
 / Draft / Multiplayer). A bare `format` in our schema would therefore collide
 with an established label that means something else, which is a real bug waiting
 to be written. `playFormat` is Riot's field and nothing else.
+
+**`playerFormat` is stored the same way.** Riot's
+`RiftboundTournamentConfig.playerFormat` (`ONE_V_ONE`, `TWO_V_TWO`) is kept
+verbatim as `playerFormat` / `player_format` on the event row, on exactly the
+terms below: Riot-only, merge-owned, nullable forever, noticed by
+`hasEventChanged`. The reader that maps both enums is the events API
+(`backend/src/models/eventGroup.ts`): `playFormat` -> `gameFormat`
+(Constructed / Sealed / Draft) and `playerFormat` -> 1v1 / 2v2, which is what
+the calendar's Limited / Competitive / Casual groups and badges are built on.
+It is **not** copied onto the results and roster facts yet.
 
 **Stored raw.** The upstream value goes in verbatim - not normalised to title
 case, not mapped onto `eventType`'s vocabulary. It is an enum, and the one thing

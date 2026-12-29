@@ -49,12 +49,35 @@ describe('mapEventType', () => {
     expect(mapEventType('REGIONAL')).toBe('Regional');
   });
 
-  it('falls back to Other for unknown, missing or future enum values', () => {
+  it('title-cases an unknown or future enum value instead of losing it in Other', () => {
     // Riot's enum grows; a record is never dropped for carrying a value we do
-    // not recognise.
-    expect(mapEventType('SOME_NEW_FORMAT')).toBe('Other');
+    // not recognise, and it now keeps its own name as well.
+    expect(mapEventType('SOME_NEW_FORMAT')).toBe('Some New Format');
+    expect(mapEventType('SOME_NEW_TYPE')).toBe('Some New Type');
+    expect(mapEventType('SHOWDOWN')).toBe('Showdown');
+  });
+
+  it('falls back to Other for a missing value', () => {
     expect(mapEventType(null)).toBe('Other');
     expect(mapEventType(undefined)).toBe('Other');
+    expect(mapEventType('')).toBe('Other');
+    expect(mapEventType('   ')).toBe('Other');
+  });
+
+  it('never passes free text through as an event type', () => {
+    expect(mapEventType('<script>alert(1)</script>')).toBe('Other');
+    expect(mapEventType('some new type')).toBe('Other');
+    expect(mapEventType('_LEADING')).toBe('Other');
+    expect(mapEventType('A'.repeat(65))).toBe('Other');
+  });
+
+  it('keeps every name the rating tier weights and the calendar groups key on', () => {
+    // scraper/src/ranking (tierWeights, prereleaseTypes) and the backend /
+    // frontend event groups match these strings exactly.
+    expect(RIOT_TOURNAMENT_TYPES.map(mapEventType)).toEqual([
+      'Challenge Series', 'Continental', 'Learn to Play', 'Nexus Cup', 'Nexus Night', 'Open Play',
+      'Pre-Rift', 'Regional', 'Showdown Series', 'Summoner Skirmish', 'World Championship',
+    ]);
   });
 });
 
@@ -205,6 +228,43 @@ describe('convertTournamentNode', () => {
     expect(convertTournamentNode(node)!.playFormat).toBe('SEALED');
     node.tournament.config!.format = 'SOMETHING_RIOT_ADDS_LATER';
     expect(convertTournamentNode(node)!.playFormat).toBe('SOMETHING_RIOT_ADDS_LATER');
+  });
+
+  it("emits Riot's player format verbatim as playerFormat", () => {
+    expect(convertTournamentNode(edges[0].node)!.playerFormat).toBe('ONE_V_ONE');
+
+    const node = structuredClone(edges[1].node);
+    node.tournament.config!.playerFormat = 'SOMETHING_RIOT_ADDS_LATER';
+    expect(convertTournamentNode(node)!.playerFormat).toBe('SOMETHING_RIOT_ADDS_LATER');
+  });
+
+  it('converts a draft 2v2 Nexus Cup', () => {
+    const node = structuredClone(edges[1].node);
+    node.tournament.name = 'Saturday 2v2 Draft Nexus Cup';
+    node.tournament.config = {
+      tournamentType: 'NEXUS_CUP',
+      format: 'LIMITED_DRAFT',
+      playerFormat: 'TWO_V_TWO',
+      participantCapacity: 16,
+    };
+    expect(convertTournamentNode(node)).toMatchObject({
+      name: 'Saturday 2v2 Draft Nexus Cup',
+      eventType: 'Nexus Cup',
+      playFormat: 'LIMITED_DRAFT',
+      playerFormat: 'TWO_V_TWO',
+      capacity: 16,
+      sources: ['playriftbound'],
+    });
+  });
+
+  it('leaves both formats null when Riot sends no config values', () => {
+    const noValues = structuredClone(edges[1].node);
+    noValues.tournament.config = { tournamentType: 'NEXUS_NIGHT', format: null, playerFormat: null, participantCapacity: 8 };
+    expect(convertTournamentNode(noValues)).toMatchObject({ eventType: 'Nexus Night', playFormat: null, playerFormat: null });
+
+    const noConfig = structuredClone(edges[1].node);
+    noConfig.tournament.config = null;
+    expect(convertTournamentNode(noConfig)).toMatchObject({ eventType: 'Other', playFormat: null, playerFormat: null });
   });
 
   it('keeps the event when there is no format, rather than dropping it', () => {

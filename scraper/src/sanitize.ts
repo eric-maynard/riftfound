@@ -119,6 +119,7 @@ export function sanitizeScrapedEvent<T extends ScrapedEvent>(event: T): T {
     // An enum, but one that comes out of a user-editable system like every
     // other field here, so it gets the same treatment. Null stays null.
     playFormat: sanitizeText(event.playFormat),
+    playerFormat: sanitizeText(event.playerFormat),
   };
 }
 

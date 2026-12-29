@@ -248,6 +248,51 @@ describe('playriftbound invocation', () => {
   });
 });
 
+describe('playriftbound invocation: event format and player format', () => {
+  const sweep = (events: unknown[]) => ({
+    events, anchorsAvailable: 1, anchorsQueried: 1, anchorsFailed: 0, requests: 1, duplicatesWithinSource: 0,
+    failed: false, partial: false, completedAnchors: [], horizon: new Date(Date.now() + 90 * 86_400_000),
+  });
+  const draftFormats = { eventType: 'Nexus Cup', playFormat: 'LIMITED_DRAFT', playerFormat: 'TWO_V_TWO' };
+
+  it("writes Riot's formats onto a matched UVS row that predates them", async () => {
+    const draftTwin = { ...prbTwin, externalId: 'prb-ddd', ...draftFormats };
+    db.loadUpcomingEvents.mockResolvedValueOnce([uvsRow]).mockResolvedValueOnce([uvsRow]);
+    prb.fetchPlayriftboundEvents.mockResolvedValueOnce(sweep([draftTwin]));
+
+    await handler({ mode: 'playriftbound' }, context());
+
+    expect(db.applyMergedEventFields).toHaveBeenCalledWith('1039321', {
+      eventType: 'Nexus Cup',
+      url: draftTwin.url,
+      playFormat: 'LIMITED_DRAFT',
+      playerFormat: 'TWO_V_TWO',
+      sources: ['uvs', 'playriftbound'],
+    });
+  });
+
+  it('does not rewrite a merged row whose formats are already stored', async () => {
+    const draftTwin = { ...prbTwin, externalId: 'prb-ddd', ...draftFormats };
+    const mergedRow = { ...uvsRow, ...draftFormats, url: draftTwin.url, sources: ['uvs', 'playriftbound'] };
+    db.loadUpcomingEvents.mockResolvedValueOnce([mergedRow]).mockResolvedValueOnce([mergedRow]);
+    prb.fetchPlayriftboundEvents.mockResolvedValueOnce(sweep([draftTwin]));
+
+    await handler({ mode: 'playriftbound' }, context());
+
+    expect(db.applyMergedEventFields).not.toHaveBeenCalled();
+  });
+
+  it('carries the formats on a Riot-only event into the upsert', async () => {
+    const draftOnly = { ...prbOnly, ...draftFormats };
+    db.loadUpcomingEvents.mockResolvedValueOnce([uvsRow]).mockResolvedValueOnce([uvsRow]);
+    prb.fetchPlayriftboundEvents.mockResolvedValueOnce(sweep([draftOnly]));
+
+    await handler({ mode: 'playriftbound' }, context());
+
+    expect(db.upsertEventWithStore.mock.calls[0][0]).toMatchObject({ externalId: 'prb-bbb', ...draftFormats });
+  });
+});
+
 describe('playriftbound shops and cancellations', () => {
   const uvsShop = { externalId: 812, name: 'Elsewhere Games', latitude: 40.0003, longitude: -120.0 };
   const sweepResult = (events: unknown[]) => ({

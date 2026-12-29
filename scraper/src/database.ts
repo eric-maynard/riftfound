@@ -113,6 +113,16 @@ export interface ScrapedEvent {
    * api.ts), but nothing reads it and nothing here is derived from it.
    */
   playFormat?: string | null;
+  /**
+   * Riot's `RiftboundTournamentConfig.playerFormat` enum, verbatim (`ONE_V_ONE`,
+   * `TWO_V_TWO`). SQL column `player_format`.
+   *
+   * Everything said about `playFormat` holds here too: stored raw (the events
+   * API maps it to `1v1` / `2v2` on the way out), set only by the playriftbound
+   * source, and null - permanently - on every row Riot's search API never
+   * returned.
+   */
+  playerFormat?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -330,6 +340,8 @@ function initSqliteSchema(db: Database.Database) {
       -- rather than format because the UI's "Format" filter means event_type;
       -- see ScrapedEvent.playFormat.
       play_format TEXT,
+      -- Riot's RiftboundTournamentConfig.playerFormat, verbatim (ONE_V_ONE / TWO_V_TWO).
+      player_format TEXT,
       shop_id INTEGER REFERENCES shops(id),
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now')),
@@ -550,6 +562,9 @@ function initSqliteSchema(db: Database.Database) {
     db.exec(`ALTER TABLE events ADD COLUMN play_format TEXT`);
   } catch { /* column exists */ }
   try {
+    db.exec(`ALTER TABLE events ADD COLUMN player_format TEXT`);
+  } catch { /* column exists */ }
+  try {
     db.exec(`ALTER TABLE event_results ADD COLUMN play_format TEXT`);
   } catch { /* column exists */ }
   try {
@@ -616,6 +631,30 @@ function getPgPool(): Pool {
     });
   }
   return pgPool;
+}
+
+let pgEventColumnsReady: Promise<void> | null = null;
+
+/**
+ * Add the event columns introduced after infrastructure/init.sql first shipped.
+ * Idempotent, and run once per process before the first event write, so a
+ * PostgreSQL database created from an older init.sql keeps working.
+ */
+function ensurePgEventColumns(pool: Pool): Promise<void> {
+  if (!pgEventColumnsReady) {
+    pgEventColumnsReady = pool
+      .query(
+        `ALTER TABLE events
+           ADD COLUMN IF NOT EXISTS play_format VARCHAR(100),
+           ADD COLUMN IF NOT EXISTS player_format VARCHAR(100)`
+      )
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        pgEventColumnsReady = null; // retry on the next write
+        throw error;
+      });
+  }
+  return pgEventColumnsReady;
 }
 
 // Check which DB to use
@@ -887,8 +926,8 @@ async function upsertEventInternal(event: ScrapedEvent, shopId: number | null): 
           name = ?, description = ?, location = ?, address = ?, city = ?, state = ?,
           country = ?, latitude = ?, longitude = ?, start_date = ?, start_time = ?,
           end_date = ?, event_type = ?, organizer = ?, player_count = ?, capacity = ?,
-          price = ?, url = ?, image_url = ?, sources = ?, play_format = ?, shop_id = ?,
-          scraped_at = datetime('now'), updated_at = datetime('now')
+          price = ?, url = ?, image_url = ?, sources = ?, play_format = ?, player_format = ?,
+          shop_id = ?, scraped_at = datetime('now'), updated_at = datetime('now')
         WHERE external_id = ?
       `).run(
         event.name, event.description ?? null, event.location ?? null,
@@ -898,7 +937,8 @@ async function upsertEventInternal(event: ScrapedEvent, shopId: number | null): 
         event.endDate?.toISOString() ?? null, event.eventType ?? null,
         event.organizer ?? null, event.playerCount ?? null, event.capacity ?? null,
         event.price ?? null, event.url ?? null, event.imageUrl ?? null,
-        serializeSources(event.sources), event.playFormat ?? null, shopId, event.externalId
+        serializeSources(event.sources), event.playFormat ?? null, event.playerFormat ?? null,
+        shopId, event.externalId
       );
       return { created: false };
     } else {
@@ -906,8 +946,9 @@ async function upsertEventInternal(event: ScrapedEvent, shopId: number | null): 
         INSERT INTO events (
           external_id, name, description, location, address, city, state, country,
           latitude, longitude, start_date, start_time, end_date, event_type, organizer,
-          player_count, capacity, price, url, image_url, sources, play_format, shop_id, scraped_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+          player_count, capacity, price, url, image_url, sources, play_format, player_format,
+          shop_id, scraped_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       `).run(
         event.externalId, event.name, event.description ?? null, event.location ?? null,
         event.address ?? null, event.city ?? null, event.state ?? null,
@@ -916,21 +957,23 @@ async function upsertEventInternal(event: ScrapedEvent, shopId: number | null): 
         event.endDate?.toISOString() ?? null, event.eventType ?? null,
         event.organizer ?? null, event.playerCount ?? null, event.capacity ?? null,
         event.price ?? null, event.url ?? null, event.imageUrl ?? null,
-        serializeSources(event.sources), event.playFormat ?? null, shopId
+        serializeSources(event.sources), event.playFormat ?? null, event.playerFormat ?? null,
+        shopId
       );
       return { created: true };
     }
   } else {
-    // Note: the PostgreSQL dev schema (infrastructure/init.sql) has neither a
-    // `sources` nor a `play_format` column, so origin tracking and Riot's event
-    // format are persisted on SQLite and DynamoDB only.
+    // Note: the PostgreSQL dev schema (infrastructure/init.sql) has no `sources`
+    // column, so origin tracking is persisted on SQLite and DynamoDB only.
+    // Riot's two format enums are stored: the calendar's event groups read them.
     const pool = getPgPool();
+    await ensurePgEventColumns(pool);
     const result = await pool.query(
       `INSERT INTO events (
         external_id, name, description, location, address, city, state, country,
         latitude, longitude, start_date, start_time, end_date, event_type, organizer,
-        player_count, capacity, price, url, image_url, shop_id, scraped_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW())
+        player_count, capacity, price, url, image_url, shop_id, play_format, player_format, scraped_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, NOW())
       ON CONFLICT (external_id) DO UPDATE SET
         name = EXCLUDED.name, description = EXCLUDED.description,
         location = EXCLUDED.location, address = EXCLUDED.address,
@@ -941,7 +984,8 @@ async function upsertEventInternal(event: ScrapedEvent, shopId: number | null): 
         organizer = EXCLUDED.organizer, player_count = EXCLUDED.player_count,
         capacity = EXCLUDED.capacity, price = EXCLUDED.price,
         url = EXCLUDED.url, image_url = EXCLUDED.image_url,
-        shop_id = EXCLUDED.shop_id, scraped_at = NOW(), updated_at = NOW()
+        shop_id = EXCLUDED.shop_id, play_format = EXCLUDED.play_format,
+        player_format = EXCLUDED.player_format, scraped_at = NOW(), updated_at = NOW()
       RETURNING (xmax = 0) as created`,
       [
         event.externalId, event.name, event.description ?? null, event.location ?? null,
@@ -950,6 +994,7 @@ async function upsertEventInternal(event: ScrapedEvent, shopId: number | null): 
         event.startDate, event.startTime ?? null, event.endDate ?? null,
         event.eventType ?? null, event.organizer ?? null, event.playerCount ?? null,
         event.capacity ?? null, event.price ?? null, event.url ?? null, event.imageUrl ?? null, shopId,
+        event.playFormat ?? null, event.playerFormat ?? null,
       ]
     );
     return { created: result.rows[0].created };
@@ -1148,6 +1193,7 @@ export async function closePool(): Promise<void> {
   if (pgPool) {
     await pgPool.end();
     pgPool = null;
+    pgEventColumnsReady = null;
   }
 }
 

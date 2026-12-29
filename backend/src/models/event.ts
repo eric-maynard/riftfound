@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EVENT_GROUPS } from './eventGroup.js';
 
 // Schema for event data (adjust based on actual scraped data structure)
 export const EventSchema = z.object({
@@ -17,6 +18,8 @@ export const EventSchema = z.object({
   startTime: z.string().nullable(), // e.g., "7:30 AM (UTC)"
   endDate: z.date().nullable(),
   eventType: z.string().nullable(),
+  gameFormat: z.string().nullable(), // 'Constructed' | 'Sealed' | 'Draft'; null when unknown
+  playerFormat: z.string().nullable(), // '1v1' | '2v2'; null when unknown
   organizer: z.string().nullable(), // Store/shop name
   playerCount: z.number().nullable(), // Registered players
   capacity: z.number().nullable(), // Max players
@@ -52,7 +55,9 @@ export const EventQuerySchema = z.object({
   startDateFrom: z.string().datetime().optional(),
   startDateTo: z.string().datetime().optional(),
   search: z.string().optional(),
-  eventType: z.string().optional(),
+  eventType: z.string().optional(), // exact match on the event type name
+  // limited | casual | competitive | other, case-insensitive (see eventGroup.ts)
+  eventGroup: z.string().transform(v => v.trim().toLowerCase()).pipe(z.enum(EVENT_GROUPS)).optional(),
   // Location-based filtering
   lat: z.string().transform(Number).optional(),
   lng: z.string().transform(Number).optional(),

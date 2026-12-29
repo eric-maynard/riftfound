@@ -751,9 +751,14 @@ export const RIOT_TOURNAMENT_TYPES = [
  * keeps the singular `Nexus Night` this codebase and the frontend filter have
  * always used rather than Riot's plural "Nexus Nights".
  *
- * An unknown value still falls through to `Other`, and must: the enum
- * demonstrably grows, and a record is never dropped for carrying a value we do
- * not recognise.
+ * A value that is not in the list is title-cased (`SOME_NEW_TYPE` ->
+ * `Some New Type`) rather than collapsed into `Other`: the enum demonstrably
+ * grows, and collapsing is exactly how Open Play and a World Championship
+ * became indistinguishable before. Nothing keys on the fallback string - a
+ * rating tier weight falls back to its default for any name it does not list,
+ * and the calendar puts an unlisted type in its grey "Other" group - so the
+ * record is kept either way; it now also keeps its name. Only a missing value,
+ * or one that is not enum-shaped, is `Other`.
  */
 export function mapEventType(tournamentType: string | null | undefined): string {
   switch (tournamentType) {
@@ -784,8 +789,20 @@ export function mapEventType(tournamentType: string | null | undefined): string 
     case 'WORLD_CHAMPIONSHIP':
       return 'World Championship';
     default:
-      return 'Other';
+      return titleCaseEnumValue(tournamentType) ?? 'Other';
   }
+}
+
+/**
+ * `SOME_NEW_TYPE` -> `Some New Type`. Null for a missing value and for anything
+ * that is not enum-shaped, so free text can never become an event type here.
+ */
+function titleCaseEnumValue(value: string | null | undefined): string | null {
+  if (typeof value !== 'string' || !/^[A-Z0-9]+(_[A-Z0-9]+)*$/.test(value) || value.length > 64) return null;
+  return value
+    .split('_')
+    .map(word => word[0] + word.slice(1).toLowerCase())
+    .join(' ');
 }
 
 const COUNTRY_CODES: Record<string, string> = {
@@ -937,6 +954,9 @@ export function convertTournamentNode(node: PrbTournamentNode): (ScrapedEvent & 
     // page carries no format field, so an event that passes without it can never
     // be backfilled.
     playFormat: sanitizeText(tournament.config?.format),
+    // Riot's RiftboundTournamentConfig.playerFormat (ONE_V_ONE / TWO_V_TWO),
+    // stored the same way and for the same reason: verbatim, and now or never.
+    playerFormat: sanitizeText(tournament.config?.playerFormat),
     organizer: organizerName,
     playerCount: registeredPlayerCount(tournament.registrantCounts),
     capacity: tournament.config?.participantCapacity ?? null,

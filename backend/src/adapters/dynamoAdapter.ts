@@ -18,6 +18,7 @@ import {
 } from '../config/dynamodb.js';
 import type { QueryCommandOutput } from '@aws-sdk/lib-dynamodb';
 import type { Event, EventQuery } from '../models/event.js';
+import { eventGroup, mapGameFormat, mapPlayerFormat } from '../models/eventGroup.js';
 import geohash from 'ngeohash';
 
 // DynamoDB Event item structure
@@ -43,6 +44,11 @@ export interface DynamoEventItem {
   startTime: string | null;
   endDate: string | null;
   eventType: string | null;
+  // Riot's format and player format enums, verbatim (CONSTRUCTED / LIMITED_SEALED /
+  // LIMITED_DRAFT, ONE_V_ONE / TWO_V_TWO). Absent on items written before the
+  // scraper stored them, and on every UVS-only item.
+  playFormat?: string | null;
+  playerFormat?: string | null;
   organizer: string | null;
   playerCount: number | null;
   capacity: number | null;
@@ -170,6 +176,8 @@ function mapDynamoItemToEvent(item: DynamoEventItem): Event {
     startTime: item.startTime,
     endDate: item.endDate ? new Date(item.endDate) : null,
     eventType: item.eventType,
+    gameFormat: mapGameFormat(item.playFormat),
+    playerFormat: mapPlayerFormat(item.playerFormat),
     organizer: item.organizer,
     playerCount: item.playerCount,
     capacity: item.capacity,
@@ -559,6 +567,14 @@ export async function getEventsDynamoDB(
   // Event type filter (exact match)
   if (query.eventType) {
     filtered = filtered.filter(e => e.eventType === query.eventType);
+  }
+
+  // Event group filter (limited / casual / competitive / other). These are
+  // stored items, so the format is still Riot's raw playFormat: map it first.
+  if (query.eventGroup) {
+    filtered = filtered.filter(
+      e => eventGroup({ eventType: e.eventType, gameFormat: mapGameFormat(e.playFormat) }) === query.eventGroup
+    );
   }
 
   // Search filter (name, description, location)
