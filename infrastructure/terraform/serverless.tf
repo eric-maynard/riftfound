@@ -290,7 +290,9 @@ resource "aws_lambda_function" "scraper" {
   handler       = "lambda.handler"
   runtime       = "nodejs20.x"
   timeout       = 900 # 15 minutes max
-  memory_size   = 2048
+  # Sized for the rating refit, which holds the whole match history in memory:
+  # at 1.06M matches it peaked at 1.9-2.6GB before its write phase (2026-12-28).
+  memory_size   = 4096
 
   # Placeholder - actual code deployed separately
   filename         = "${path.module}/placeholder.zip"
