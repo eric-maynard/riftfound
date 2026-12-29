@@ -1107,6 +1107,16 @@ export interface PlayerMatch {
   setId: string | null;
 }
 
+/**
+ * One day of a player's rating history.
+ *
+ * `rating` and `uncertainty` are the rating **as it stood after that day** -
+ * the engine fits each point on the player's games up to and including it -
+ * so consecutive points differ by what the day's results did, the margin
+ * narrows as games accumulate, and the last point is the profile's rating.
+ * A later refit can still revise a past point, because the opponents'
+ * ratings it was computed against are themselves refitted.
+ */
 export interface RatingPoint {
   date: string;
   rating: number;

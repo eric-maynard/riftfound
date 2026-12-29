@@ -664,3 +664,208 @@ export function ratingOnDay(fit: WhrFit, player: number, day: number): number {
 export function winProbability(fit: WhrFit, a: number, b: number, day: number): number {
   return sigmoid(ratingOnDay(fit, a, day) - ratingOnDay(fit, b, day));
 }
+
+/**
+ * Each player's rating **as it stood after each day they played**.
+ *
+ * `fit.ratings` is the smoothed curve: every point is conditioned on the whole
+ * history, including the games that came after it. With the drift this model
+ * ships (4 points per sqrt(day)) the Wiener coupling between two play days is
+ * some four orders of magnitude stiffer than one game's likelihood, so that
+ * curve is a near-flat line at the final estimate - on production a 47-1
+ * player's first point read 1692.0 after 3 games and their last 1694.8 after
+ * 51, and the margin went 74.3 -> 75.5. Published as "rating over time" it
+ * says a player started where they finished and nothing they did moved them.
+ *
+ * This is the curve a reader means by "history": point `k` is the same
+ * posterior, maximised over the player's own block, using **only their games
+ * up to and including day `k`**. So it starts near the prior, moves with every
+ * day's results, and its margin narrows as games accumulate.
+ *
+ * Three properties, each deliberate:
+ *
+ * - **Opponents are held at the full fit's ratings.** A day's movement is
+ *   "what this result is worth given what is now known about who it was
+ *   against", so beating someone who later proves strong is still credited as
+ *   beating someone strong. The alternative - refitting the whole graph once
+ *   per day of history - costs a full fit per day and would make the movement
+ *   depend on how little was known about the opponent that week.
+ * - **The last point is the published rating, exactly.** A full-length prefix
+ *   is the player's own block of the fit, whose optimum the converged sweep
+ *   already sits at, so it is copied rather than re-solved: the chart can never
+ *   end a rounding step away from the number in the header.
+ * - **Nothing about the ladder changes.** This reads the fit and writes nothing
+ *   back, so ratings, ranks, verdicts and predictions are identical with or
+ *   without it.
+ *
+ * Cost: one tridiagonal Newton solve per prefix, warm-started from the prefix
+ * before it - O(days^2) per player, for the players `include` admits (the
+ * snapshot passes only those who clear the publishing bar).
+ */
+export interface RunningRatings {
+  /** Aligned with `fit.days`; null for a player `include` left out. */
+  ratings: (Float64Array | null)[];
+  /** Posterior SD of each running point, natural units. */
+  sigmas: (Float64Array | null)[];
+}
+
+export function fitRunning(
+  observations: ObservationSet,
+  fit: WhrFit,
+  include: (player: number) => boolean = () => true
+): RunningRatings {
+  const playerCount = observations.players.length;
+  const options = fit.options;
+  const driftNat = options.driftEloPerSqrtDay / ELO_PER_NAT;
+  const driftVariancePerDay = driftNat * driftNat;
+
+  const wanted = new Uint8Array(playerCount);
+  let maxPoints = 1;
+  for (let p = 0; p < playerCount; p++) {
+    const n = fit.days[p]?.length ?? 0;
+    if (n === 0 || !include(p)) continue;
+    wanted[p] = 1;
+    if (n > maxPoints) maxPoints = n;
+  }
+
+  // The same likelihood terms the fit used, for the wanted players only, with
+  // the opponent's fitted rating on the day resolved up front.
+  interface RunningTerm {
+    timeIndex: number;
+    opponentRating: number;
+    winWeight: number;
+    loseWeight: number;
+  }
+  const terms: (RunningTerm[] | null)[] = new Array(playerCount).fill(null);
+  const timeIndexOf = (player: number, day: number): number => {
+    const points = fit.days[player];
+    let lo = 0;
+    let hi = points.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid] < day) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  for (let i = 0; i < observations.playerA.length; i++) {
+    const a = observations.playerA[i];
+    const b = observations.playerB[i];
+    if (!wanted[a] && !wanted[b]) continue;
+    const meta = observations.events[observations.event[i]];
+    const [wa, wb] = observationWeights(
+      observations.result[i],
+      observations.gameWinners[i],
+      options,
+      tierWeightFor(meta.tournamentType, options)
+    );
+    if (wa === 0 && wb === 0) continue;
+    const ta = timeIndexOf(a, meta.day);
+    const tb = timeIndexOf(b, meta.day);
+    if (wanted[a]) {
+      (terms[a] ??= []).push({ timeIndex: ta, opponentRating: fit.ratings[b][tb], winWeight: wa, loseWeight: wb });
+    }
+    if (wanted[b]) {
+      (terms[b] ??= []).push({ timeIndex: tb, opponentRating: fit.ratings[a][ta], winWeight: wb, loseWeight: wa });
+    }
+  }
+
+  const ratings: (Float64Array | null)[] = new Array(playerCount).fill(null);
+  const sigmas: (Float64Array | null)[] = new Array(playerCount).fill(null);
+
+  const r = new Float64Array(maxPoints);
+  const grad = new Float64Array(maxPoints);
+  const diag = new Float64Array(maxPoints);
+  const off = new Float64Array(Math.max(1, maxPoints - 1));
+  const step = new Float64Array(maxPoints);
+  const workDiag = new Float64Array(maxPoints);
+  const workOff = new Float64Array(Math.max(1, maxPoints - 1));
+  const workRhs = new Float64Array(maxPoints);
+
+  for (let p = 0; p < playerCount; p++) {
+    if (!wanted[p]) continue;
+    const days = fit.days[p];
+    const n = days.length;
+    const own = priorFor(fit.playerPrior, p, fit.priorSigma);
+    const priorPrecision = 1 / (own.sigma * own.sigma);
+    const mine = (terms[p] ?? []).sort((x, y) => x.timeIndex - y.timeIndex);
+    const outRatings = new Float64Array(n);
+    const outSigmas = new Float64Array(n);
+
+    let termEnd = 0;
+    for (let k = 1; k <= n; k++) {
+      while (termEnd < mine.length && mine[termEnd].timeIndex < k) termEnd++;
+
+      if (k === n) {
+        // The whole block: the fit's own optimum, taken as published.
+        outRatings[n - 1] = fit.ratings[p][n - 1];
+        outSigmas[n - 1] = fit.sigmas[p][n - 1];
+        break;
+      }
+
+      // Warm start: the previous prefix's curve, extended flat by one day.
+      r[k - 1] = k === 1 ? own.mean : r[k - 2];
+
+      // Fills grad/diag/off for the first k days at the current r.
+      const assemble = () => {
+        grad.fill(0, 0, k);
+        diag.fill(0, 0, k);
+        if (k > 1) off.fill(0, 0, k - 1);
+        for (let t = 0; t < termEnd; t++) {
+          const term = mine[t];
+          const pWin = sigmoid(r[term.timeIndex] - term.opponentRating);
+          const total = term.winWeight + term.loseWeight;
+          grad[term.timeIndex] += term.winWeight - total * pWin;
+          diag[term.timeIndex] += total * pWin * (1 - pWin);
+        }
+        grad[0] -= (r[0] - own.mean) * priorPrecision;
+        diag[0] += priorPrecision;
+        for (let j = 0; j + 1 < k; j++) {
+          const precision = 1 / (driftVariancePerDay * Math.max(1, days[j + 1] - days[j]));
+          const delta = r[j + 1] - r[j];
+          grad[j] += delta * precision;
+          grad[j + 1] -= delta * precision;
+          diag[j] += precision;
+          diag[j + 1] += precision;
+          off[j] -= precision;
+        }
+      };
+
+      for (let iteration = 0; iteration < options.maxIterations; iteration++) {
+        assemble();
+        workDiag.set(diag.subarray(0, k));
+        workRhs.set(grad.subarray(0, k));
+        if (k > 1) workOff.set(off.subarray(0, k - 1));
+        solveTridiagonal(workDiag, workOff, workRhs, k, step);
+        let largest = 0;
+        for (let j = 0; j < k; j++) {
+          let delta = step[j];
+          if (!Number.isFinite(delta)) delta = 0;
+          if (delta > options.maxStep) delta = options.maxStep;
+          else if (delta < -options.maxStep) delta = -options.maxStep;
+          r[j] += delta;
+          if (Math.abs(delta) > largest) largest = Math.abs(delta);
+        }
+        if (largest < options.tolerance) break;
+      }
+
+      // Posterior SD of the prefix's last day: the same inverse-Hessian
+      // diagonal the fit reports, for the shorter block.
+      assemble();
+      workDiag.set(diag.subarray(0, k));
+      if (k > 1) workOff.set(off.subarray(0, k - 1));
+      workRhs.fill(0, 0, k);
+      workRhs[k - 1] = 1;
+      solveTridiagonal(workDiag, workOff, workRhs, k, step);
+
+      outRatings[k - 1] = r[k - 1];
+      outSigmas[k - 1] = Math.sqrt(Math.max(0, step[k - 1]));
+    }
+
+    ratings[p] = outRatings;
+    sigmas[p] = outSigmas;
+    terms[p] = null; // release
+  }
+
+  return { ratings, sigmas };
+}

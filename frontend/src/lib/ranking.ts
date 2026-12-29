@@ -1250,6 +1250,11 @@ export function gameScore(match: PlayerMatch): string {
  *    because beating someone who later turns out to be strong improves your
  *    rating *at the time*. The figure is therefore "what the latest fit says
  *    about that day", never "what was awarded on the day".
+ *  - Each point is the rating **as it stood after that day**: the engine fits
+ *    it on the player's games up to and including the day (`fitRunning` in
+ *    `scraper/src/ranking/whr.ts`). It used to publish the smoothed curve,
+ *    whose every point is the final estimate, so every day after the first
+ *    read `0` here. The arithmetic below did not change; its inputs did.
  *
  * What is left that is real: both endpoints of the movement are **published,
  * dated ratings** - the very points `/api/players/:id/ratings` draws the chart
