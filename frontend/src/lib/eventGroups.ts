@@ -13,8 +13,9 @@
  *   limited      gameFormat is Sealed or Draft, or eventType is Pre-Rift
  *                (events stored or cached before the format was captured have
  *                none, and every Pre-Rift is a limited event)
- *   competitive  otherwise, eventType is Summoner Skirmish, Nexus Cup or
- *                Challenge Series
+ *   competitive  otherwise, eventType is Summoner Skirmish, Nexus Cup,
+ *                Challenge Series, Showdown Series, Regional, Continental or
+ *                World Championship
  *   casual       otherwise, eventType is Nexus Night, Open Play or Learn to Play
  *   other        everything else, including a type nobody has classified yet
  *
@@ -70,7 +71,15 @@ export const OTHER_EVENT_COLOR = EVENT_GROUPS[EVENT_GROUPS.length - 1].color;
 
 const LIMITED_GAME_FORMATS: readonly string[] = ['Sealed', 'Draft'];
 const LIMITED_EVENT_TYPES: readonly string[] = ['Pre-Rift'];
-const COMPETITIVE_EVENT_TYPES: readonly string[] = ['Summoner Skirmish', 'Nexus Cup', 'Challenge Series'];
+const COMPETITIVE_EVENT_TYPES: readonly string[] = [
+  'Summoner Skirmish',
+  'Nexus Cup',
+  'Challenge Series',
+  'Showdown Series',
+  'Regional',
+  'Continental',
+  'World Championship',
+];
 const CASUAL_EVENT_TYPES: readonly string[] = ['Nexus Night', 'Open Play', 'Learn to Play'];
 
 type GroupableEvent = { eventType?: string | null; gameFormat?: string | null };

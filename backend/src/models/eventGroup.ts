@@ -6,12 +6,13 @@
  *   limited      gameFormat is Sealed or Draft, or eventType is Pre-Rift
  *                (rows stored before the format was captured have none, and
  *                every Pre-Rift is a limited event)
- *   competitive  otherwise, eventType is Summoner Skirmish, Nexus Cup or
- *                Challenge Series
+ *   competitive  otherwise, eventType is Summoner Skirmish, Nexus Cup,
+ *                Challenge Series, Showdown Series, Regional, Continental or
+ *                World Championship
  *   casual       otherwise, eventType is Nexus Night, Open Play or Learn to Play
  *   other        everything else
  *
- * frontend/src/utils/eventGroups.ts implements the same rule; change both
+ * frontend/src/lib/eventGroups.ts implements the same rule; change both
  * together.
  */
 
@@ -21,7 +22,15 @@ export type EventGroup = (typeof EVENT_GROUPS)[number];
 
 const LIMITED_GAME_FORMATS: readonly string[] = ['Sealed', 'Draft'];
 const LIMITED_EVENT_TYPES: readonly string[] = ['Pre-Rift'];
-const COMPETITIVE_EVENT_TYPES: readonly string[] = ['Summoner Skirmish', 'Nexus Cup', 'Challenge Series'];
+const COMPETITIVE_EVENT_TYPES: readonly string[] = [
+  'Summoner Skirmish',
+  'Nexus Cup',
+  'Challenge Series',
+  'Showdown Series',
+  'Regional',
+  'Continental',
+  'World Championship',
+];
 const CASUAL_EVENT_TYPES: readonly string[] = ['Nexus Night', 'Open Play', 'Learn to Play'];
 
 /**

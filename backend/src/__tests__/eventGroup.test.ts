@@ -22,6 +22,9 @@ describe('eventGroup', () => {
     expect(eventGroup({ eventType: 'Summoner Skirmish', gameFormat: 'Constructed' })).toBe('competitive');
     expect(eventGroup({ eventType: 'Nexus Cup', gameFormat: 'Constructed' })).toBe('competitive');
     expect(eventGroup({ eventType: 'Challenge Series', gameFormat: 'Constructed' })).toBe('competitive');
+    for (const eventType of ['Showdown Series', 'Regional', 'Continental', 'World Championship']) {
+      expect(eventGroup({ eventType, gameFormat: 'Constructed' })).toBe('competitive');
+    }
     expect(eventGroup({ eventType: 'Summoner Skirmish' })).toBe('competitive');
   });
 

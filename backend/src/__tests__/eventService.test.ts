@@ -229,7 +229,7 @@ describe('PostgreSQL event service (SQL shape only, no server)', () => {
     const [count, page] = eventQueries();
     for (const q of [count, page]) {
       expect(q.sql).toContain("UPPER(TRIM(COALESCE(e.play_format, ''))) IN ('LIMITED_SEALED', 'SEALED', 'LIMITED_DRAFT', 'DRAFT')");
-      expect(q.sql).toContain("IN ('Summoner Skirmish', 'Nexus Cup', 'Challenge Series')");
+      expect(q.sql).toContain("IN ('Summoner Skirmish', 'Nexus Cup', 'Challenge Series', 'Showdown Series', 'Regional', 'Continental', 'World Championship')");
       expect(q.sql).toContain('e.event_type = $1');
       // Every numbered placeholder has a value, and no value is left over.
       expect(Math.max(...placeholders(q.sql))).toBe(q.params.length);

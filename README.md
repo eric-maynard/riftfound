@@ -92,7 +92,7 @@ The group is not stored. It is derived from `eventType` and `gameFormat`, first 
 | Group | Rule |
 |-------|------|
 | `limited` | `gameFormat` is Sealed or Draft, or `eventType` is Pre-Rift |
-| `competitive` | `eventType` is Summoner Skirmish, Nexus Cup or Challenge Series |
+| `competitive` | `eventType` is Summoner Skirmish, Nexus Cup, Challenge Series, Showdown Series, Regional, Continental or World Championship |
 | `casual` | `eventType` is Nexus Night, Open Play or Learn to Play |
 | `other` | everything else |
 
