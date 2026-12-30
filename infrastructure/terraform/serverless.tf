@@ -291,7 +291,8 @@ resource "aws_lambda_function" "scraper" {
   runtime       = "nodejs20.x"
   timeout       = 900 # 15 minutes max
   # Sized for the rating refit, which holds the whole match history in memory:
-  # at 1.06M matches it peaked at 1.9-2.6GB before its write phase (2026-12-28).
+  # at 1.06M matches it peaks at ~2.0GB including the save (2026-12-29), and
+  # grows with the history. 2048 was too small.
   memory_size   = 4096
 
   # Placeholder - actual code deployed separately

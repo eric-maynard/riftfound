@@ -1610,21 +1610,57 @@ function matchLogMarkerKeys(eventExternalId: string) {
   };
 }
 
-/** Write items in parallel BatchWrite batches, retrying what DynamoDB defers. */
-async function batchPut(items: Record<string, unknown>[], concurrency = 6): Promise<number> {
+/** Attempts per batch before a put gives up: about 25 seconds of backoff. */
+const BATCH_PUT_ATTEMPTS = 12;
+const BATCH_PUT_MAX_BACKOFF_MS = 4_000;
+
+/** Map lazily, so a caller never holds a second copy of what it is writing. */
+function* mapItems<T>(source: readonly T[], toItem: (value: T) => Record<string, unknown>) {
+  for (const value of source) yield toItem(value);
+}
+
+function* concatItems(...sources: Iterable<Record<string, unknown>>[]) {
+  for (const source of sources) yield* source;
+}
+
+/**
+ * Write items in parallel BatchWrite batches, retrying what DynamoDB defers.
+ *
+ * Takes an iterable and pulls 25 items at a time. A refit writes ~2.7M items;
+ * building them all up front took the pass to 4.9GB and killed the Lambda.
+ *
+ * Throws when a batch is still deferred after every attempt. Returning normally
+ * would let the caller write the match-log markers for rows that never landed,
+ * and a marked event is never logged again.
+ */
+async function batchPut(items: Iterable<Record<string, unknown>>, concurrency = 6): Promise<number> {
   const client = getDynamoClient();
   const tableName = getTableName();
-  const batches: Record<string, unknown>[][] = [];
-  for (let i = 0; i < items.length; i += 25) batches.push(items.slice(i, i + 25));
+  // One iterator shared by every worker. Pulling is synchronous, so two workers
+  // can never take the same item.
+  const iterator = items[Symbol.iterator]();
+  const nextBatch = (): Record<string, unknown>[] => {
+    const batch: Record<string, unknown>[] = [];
+    while (batch.length < 25) {
+      const next = iterator.next();
+      if (next.done) break;
+      batch.push(next.value);
+    }
+    return batch;
+  };
 
   let written = 0;
-  let next = 0;
-  const workers = Array.from({ length: Math.min(concurrency, batches.length) }, async () => {
-    while (next < batches.length) {
-      const batch = batches[next++];
+  const workers = Array.from({ length: concurrency }, async () => {
+    for (let batch = nextBatch(); batch.length > 0; batch = nextBatch()) {
       let pending = batch.map(Item => ({ PutRequest: { Item } }));
-      for (let attempt = 0; pending.length > 0 && attempt < 6; attempt++) {
-        if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 50 * 2 ** attempt));
+      for (let attempt = 0; pending.length > 0; attempt++) {
+        if (attempt >= BATCH_PUT_ATTEMPTS) {
+          throw new Error(`DynamoDB deferred ${pending.length} items after ${attempt} attempts`);
+        }
+        if (attempt > 0) {
+          const backoff = Math.min(50 * 2 ** attempt, BATCH_PUT_MAX_BACKOFF_MS);
+          await new Promise(resolve => setTimeout(resolve, backoff));
+        }
         const response = await client.send(new BatchWriteCommand({ RequestItems: { [tableName]: pending } }));
         const unprocessed = (response.UnprocessedItems?.[tableName] ?? []) as typeof pending;
         written += pending.length - unprocessed.length;
@@ -1838,38 +1874,40 @@ export async function saveRankingSnapshotDynamoDB(
 ): Promise<RankingWriteSummary> {
   const now = new Date().toISOString();
 
-  const profileItems = snapshot.profiles.map(profile => ({
+  // Generators, consumed once by the batchPut below: nothing is built until it
+  // is about to be sent.
+  const profileItems = mapItems(snapshot.profiles, profile => ({
     ...playerKeys(profile.playerId),
     entityType: 'PLAYER_PROFILE' as const,
     ...profile,
   }));
-  const historyItems = snapshot.history.map(point => ({
+  const historyItems = mapItems(snapshot.history, point => ({
     ...ratingPointKeys(point.playerId, point.scope, point.date),
     entityType: 'PLAYER_RATING' as const,
     ...point,
   }));
-  const matchItems = snapshot.matchLog.map(entry => ({
+  const matchItems = mapItems(snapshot.matchLog, entry => ({
     ...matchLogKeys(entry.playerId, entry.playedAt, entry.matchId),
     entityType: 'PLAYER_MATCH' as const,
     ...entry,
   }));
-  const rankingItems = snapshot.rankings.map(row => ({
+  const rankingItems = mapItems(snapshot.rankings, row => ({
     ...rankingRowKeys(row.scope, row.rank, row.playerId),
     entityType: 'RANKING_ROW' as const,
     ...row,
   }));
-  const metaItems = snapshot.metas.map(meta => ({
+  const metaItems = mapItems(snapshot.metas, meta => ({
     ...rankingMetaKeys(meta.scope),
     entityType: 'RANKING_META' as const,
     ...meta,
   }));
-  const componentItems = snapshot.components.map(component => ({
+  const componentItems = mapItems(snapshot.components, component => ({
     ...componentKeys(component.componentId),
     ...catalogueGSI1Keys(COMPONENT_CATALOGUE_PARTITION, component.componentId),
     entityType: 'COMPONENT_PROFILE' as const,
     ...component,
   }));
-  const setItems = snapshot.sets.map(set => ({
+  const setItems = mapItems(snapshot.sets, set => ({
     ...setKeys(set.setId),
     ...catalogueGSI1Keys(SET_CATALOGUE_PARTITION, set.setId),
     entityType: 'SET_PROFILE' as const,
@@ -1879,13 +1917,13 @@ export async function saveRankingSnapshotDynamoDB(
   // are: a map's first render is "every venue with a pin", which has to be one
   // Query and not a Scan. The id is the shop id, never venueKey's `geo:`
   // fallback - that one moves if the geocode moves.
-  const venueItems = snapshot.venues.map(venue => ({
+  const venueItems = mapItems(snapshot.venues, venue => ({
     ...venueKeys(venue.shopExternalId),
     ...catalogueGSI1Keys(VENUE_CATALOGUE_PARTITION, String(venue.shopExternalId)),
     entityType: 'VENUE_PROFILE' as const,
     ...venue,
   }));
-  const sceneItems = snapshot.scenes.map(scene => ({
+  const sceneItems = mapItems(snapshot.scenes, scene => ({
     ...sceneKeys(scene.sceneId),
     ...catalogueGSI1Keys(SCENE_CATALOGUE_PARTITION, scene.sceneId),
     entityType: 'SCENE_PROFILE' as const,
@@ -1913,7 +1951,12 @@ export async function saveRankingSnapshotDynamoDB(
   // (and therefore retried) rather than marked but unwritten.
   const previous = await loadRankingScopeIndexDynamoDB();
   const currentScopes = new Set(snapshot.metas.map(meta => meta.scope));
-  const written = new Set(rankingItems.map(item => `${item.PK}|${item.SK}`));
+  const written = new Set(
+    snapshot.rankings.map(row => {
+      const key = rankingRowKeys(row.scope, row.rank, row.playerId);
+      return `${key.PK}|${key.SK}`;
+    })
+  );
   const staleKeys: { PK: string; SK: string }[] = [];
   let deletedScopes = 0;
 
@@ -1956,18 +1999,18 @@ export async function saveRankingSnapshotDynamoDB(
 
   const deletedRows = staleKeys.length > 0 ? await batchDelete(staleKeys) : 0;
 
-  await batchPut([
-    ...profileItems,
-    ...historyItems,
-    ...matchItems,
-    ...rankingItems,
-    ...metaItems,
-    ...componentItems,
-    ...setItems,
-    ...venueItems,
-    ...sceneItems,
-    ...searchIndexItems,
-  ]);
+  await batchPut(concatItems(
+    profileItems,
+    historyItems,
+    matchItems,
+    rankingItems,
+    metaItems,
+    componentItems,
+    setItems,
+    venueItems,
+    sceneItems,
+    searchIndexItems
+  ));
 
   const markerItems = snapshot.matchLogEvents.map(eventExternalId => ({
     ...matchLogMarkerKeys(eventExternalId),
@@ -2010,15 +2053,15 @@ export async function saveRankingSnapshotDynamoDB(
   }));
 
   return {
-    profiles: profileItems.length,
-    historyPoints: historyItems.length,
-    matchLogEntries: matchItems.length,
-    rankingRows: rankingItems.length,
-    metas: metaItems.length,
-    components: componentItems.length,
-    sets: setItems.length,
-    venues: venueItems.length,
-    scenes: sceneItems.length,
+    profiles: snapshot.profiles.length,
+    historyPoints: snapshot.history.length,
+    matchLogEntries: snapshot.matchLog.length,
+    rankingRows: snapshot.rankings.length,
+    metas: snapshot.metas.length,
+    components: snapshot.components.length,
+    sets: snapshot.sets.length,
+    venues: snapshot.venues.length,
+    scenes: snapshot.scenes.length,
     markers: markerItems.length,
     searchShards: searchIndexItems.length,
     searchEntries: searchIndex.entries,

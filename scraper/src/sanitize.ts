@@ -250,18 +250,27 @@ export function sanitizeSceneProfile<T extends SceneProfile>(scene: T): T {
  * way - a backfill script, a repair tool - from putting markup in a table.
  */
 export function sanitizeRankingSnapshot(snapshot: RankingSnapshot): RankingSnapshot {
+  // Row by row into the same arrays, so each raw row is released as its clean
+  // one replaces it. Mapping to new arrays held two copies of over a million
+  // rows at once, at the point the refit was already nearest its memory limit.
   return {
-    profiles: snapshot.profiles.map(sanitizePlayerProfile),
+    profiles: replaceEach(snapshot.profiles, sanitizePlayerProfile),
     history: snapshot.history,
-    matchLog: snapshot.matchLog.map(sanitizeMatchLogEntry),
+    matchLog: replaceEach(snapshot.matchLog, sanitizeMatchLogEntry),
     matchLogEvents: snapshot.matchLogEvents,
-    rankings: snapshot.rankings.map(sanitizeRankingRow),
-    metas: snapshot.metas.map(sanitizeRankingMeta),
-    components: snapshot.components.map(sanitizeComponentProfile),
-    sets: snapshot.sets.map(sanitizeSetProfile),
-    venues: snapshot.venues.map(sanitizeVenueProfile),
-    scenes: snapshot.scenes.map(sanitizeSceneProfile),
+    rankings: replaceEach(snapshot.rankings, sanitizeRankingRow),
+    metas: replaceEach(snapshot.metas, sanitizeRankingMeta),
+    components: replaceEach(snapshot.components, sanitizeComponentProfile),
+    sets: replaceEach(snapshot.sets, sanitizeSetProfile),
+    venues: replaceEach(snapshot.venues, sanitizeVenueProfile),
+    scenes: replaceEach(snapshot.scenes, sanitizeSceneProfile),
   };
+}
+
+/** Replace every element of an array with its mapped value, in place. */
+function replaceEach<T>(rows: T[], clean: (row: T) => T): T[] {
+  for (let i = 0; i < rows.length; i++) rows[i] = clean(rows[i]);
+  return rows;
 }
 
 /** Free-text store fields that are written to the shops table. */

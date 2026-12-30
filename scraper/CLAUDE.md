@@ -2942,6 +2942,14 @@ Observations live in flat typed arrays with integer player and event indices
 rather than objects - the whole history has to fit in one Lambda, and ~600k
 matches is ~50MB that way.
 
+**The save streams, and has to.** Observations are compact but the snapshot built
+from them is not: ~2.7M items at 1.06M matches. Building every DynamoDB item before
+sending the first took the pass to 4.9GB and killed every refit from 2026-11-22 to
+2026-12-29, silently - the process dies, so its `SCRAPE_RUN` row stays `running`
+with no error. `batchPut` now pulls from generators and `sanitizeRankingSnapshot`
+cleans rows in place; the same refit peaks at 2.0GB. It also throws when DynamoDB
+never accepts a batch, so markers are not written for match rows that never landed.
+
 ### Failure modes to watch
 
 - **The bye player becoming a rated player.** The upstream filter makes this
