@@ -324,6 +324,9 @@ resource "aws_lambda_function" "scraper" {
       # scraper/CLAUDE.md, and PLAYRIFTBOUND_RESULTS_ROSTER_SHARE (code default
       # 0.5, which is the intended production value, hence not set here).
       PLAYRIFTBOUND_RESULTS_MAX_EVENTS_PER_RUN = "500"
+      # Weekly. Every refit rewrites ~1.6M rows (about $1), so daily was ~$31 a
+      # month for rankings pages that are still unlisted. 24 when they launch.
+      RANKING_REFIT_INTERVAL_HOURS = "168"
     }
   }
 

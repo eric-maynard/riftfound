@@ -43,6 +43,7 @@ import {
   saveRankingSnapshotDynamoDB,
   getLastRankingRefitDynamoDB,
   setLastRankingRefitDynamoDB,
+  claimRankingAttemptDynamoDB,
   getPlayerProfileDynamoDB,
   getRankingRowsDynamoDB,
   type RankingWriteSummary,
@@ -1915,6 +1916,11 @@ export async function setLastRankingRefit(timestamp: string): Promise<void> {
       ON CONFLICT(key) DO UPDATE SET completed_at = excluded.completed_at
     `)
     .run(timestamp);
+}
+
+/** Claim the right to try a refit now. Only the Lambda coordinator schedules them. */
+export async function claimRankingAttempt(minGapHours: number): Promise<boolean> {
+  return useDynamoDB() ? claimRankingAttemptDynamoDB(minGapHours) : true;
 }
 
 /** One player's stored profile. Used by tests and the metrics CLI. */

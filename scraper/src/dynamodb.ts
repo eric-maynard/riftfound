@@ -1507,6 +1507,7 @@ const RANKING_META_PREFIX = 'RANKING_META#';
 const RANK_SK_PREFIX = 'RANK#';
 const RANKING_INDEX_KEY = 'RANKING_INDEX';
 const RANKING_STATE_KEY = 'CONFIG#RANKING_REFIT';
+const RANKING_ATTEMPT_KEY = 'CONFIG#RANKING_ATTEMPT';
 
 function playerKeys(playerId: string) {
   return { PK: `PLAYER#${playerId}`, SK: 'PROFILE' };
@@ -2130,6 +2131,36 @@ export async function setLastRankingRefitDynamoDB(timestamp: string): Promise<vo
       completedAt: timestamp,
     },
   }));
+}
+
+/**
+ * Record that a refit is about to be tried, unless one was within `minGapHours`.
+ *
+ * A pass that dies leaves the completion time untouched, so without this the
+ * coordinator retries it every cycle - twelve full replays a day, and up to
+ * ~2.7M writes each if it dies while saving. The write is conditional, so two
+ * overlapping coordinators cannot both claim.
+ */
+export async function claimRankingAttemptDynamoDB(minGapHours: number, now = new Date()): Promise<boolean> {
+  try {
+    await getDynamoClient().send(new PutCommand({
+      TableName: getTableName(),
+      Item: {
+        PK: RANKING_ATTEMPT_KEY,
+        SK: RANKING_ATTEMPT_KEY,
+        entityType: 'CONFIG',
+        attemptedAt: now.toISOString(),
+      },
+      ConditionExpression: 'attribute_not_exists(PK) OR attemptedAt <= :cutoff',
+      ExpressionAttributeValues: {
+        ':cutoff': new Date(now.getTime() - minGapHours * 3_600_000).toISOString(),
+      },
+    }));
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
 }
 
 /** One player's stored profile. Used by tests and the metrics CLI. */

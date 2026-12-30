@@ -3386,7 +3386,8 @@ The results pass shares `PLAYRIFTBOUND_REQUEST_DELAY_MS` for its rate limit.
 Player ratings (`src/ranking/`):
 
 - `RANKING_ENABLED`: Enable the rating refit (default: `true`)
-- `RANKING_REFIT_INTERVAL_HOURS`: Minimum gap between refits (default: `24`)
+- `RANKING_REFIT_INTERVAL_HOURS`: Minimum gap between refits (default: `24`; production is `168`, set in
+  `serverless.tf`). A refit that fails is retried once a day, not every cycle - see `claimRankingAttempt`
 - `RANKING_HISTORY_DAYS`: How far back the replay reads fact rows (default: `400`)
 - `RANKING_RESERVED_MS`: Lambda time held back for the writes (default: `120000`)
 - `RANKING_MAX_MATCHES`: Safety cap on the replay (default: `2000000`)

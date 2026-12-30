@@ -33,6 +33,7 @@ import {
   supportsEventFacts,
   supportsRankingWrites,
   getLastRankingRefit,
+  claimRankingAttempt,
   type StoredEventSummary,
 } from './database.js';
 import { fetchEventLiveness, fetchEventsPage, fetchEventTemplates, getEventCount } from './api.js';
@@ -119,6 +120,8 @@ const PRB_RESULTS_RESERVED_MS = Number(process.env.PLAYRIFTBOUND_RESULTS_RESERVE
 
 // The rating pass writes everything at the end, so it needs enough slack left
 // to get the whole snapshot out rather than being killed mid-write.
+/** A refit that failed is tried again a day later, just short so the cycle cannot drift past it. */
+const RANKING_RETRY_HOURS = 23;
 const RANKING_RESERVED_MS = Number(process.env.RANKING_RESERVED_MS ?? '120000');
 
 function isWorkerEvent(event: unknown): event is WorkerEvent {
@@ -298,15 +301,17 @@ async function runCoordinator(
     else {
       try {
         const lastRefit = await getLastRankingRefit();
-        if (refitDue(lastRefit, env.RANKING_REFIT_INTERVAL_HOURS)) {
+        if (!refitDue(lastRefit, env.RANKING_REFIT_INTERVAL_HOURS)) {
+          rankingSkippedReason = `last refit ${lastRefit}, interval ${env.RANKING_REFIT_INTERVAL_HOURS}h`;
+        } else if (!(await claimRankingAttempt(RANKING_RETRY_HOURS))) {
+          rankingSkippedReason = `refit already attempted in the last ${RANKING_RETRY_HOURS}h`;
+        } else {
           await lambda.send(new InvokeCommand({
             FunctionName: functionName,
             InvocationType: 'Event',
             Payload: Buffer.from(JSON.stringify({ mode: 'ranking' } satisfies RankingEvent)),
           }));
           rankingDispatched = true;
-        } else {
-          rankingSkippedReason = `last refit ${lastRefit}, interval ${env.RANKING_REFIT_INTERVAL_HOURS}h`;
         }
       } catch (error) {
         rankingSkippedReason = error instanceof Error ? error.message : String(error);

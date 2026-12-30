@@ -65,6 +65,7 @@ const db = vi.hoisted(() => ({
   supportsEventFacts: vi.fn(() => true),
   supportsRankingWrites: vi.fn(() => true),
   getLastRankingRefit: vi.fn(async () => null as string | null),
+  claimRankingAttempt: vi.fn(async () => true),
 }));
 vi.mock('../database.js', () => db);
 
@@ -136,6 +137,14 @@ describe('coordinator', () => {
     expect(JSON.parse(res.body).rankingSkippedReason).toContain('interval');
     const modes = sent.map(i => JSON.parse(Buffer.from(i.Payload as Uint8Array).toString()).mode);
     expect(modes).not.toContain('ranking');
+  });
+
+  it('does not retry a failed refit until a day has passed', async () => {
+    db.getLastRankingRefit.mockResolvedValueOnce(null);
+    db.claimRankingAttempt.mockResolvedValueOnce(false);
+    const res = await handler({} as never, context());
+    expect(JSON.parse(res.body).rankingDispatched).toBe(false);
+    expect(JSON.parse(res.body).rankingSkippedReason).toContain('already attempted');
   });
 
   it('still dispatches the scrape passes when the refit check itself fails', async () => {

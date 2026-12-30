@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { saveRankingSnapshotDynamoDB } from '../dynamodb.js';
+import { claimRankingAttemptDynamoDB, saveRankingSnapshotDynamoDB } from '../dynamodb.js';
 import { sanitizeRankingSnapshot } from '../sanitize.js';
 import type { RankingSnapshot } from '../ranking/items.js';
 
@@ -86,5 +86,20 @@ describe('streamed ranking save', () => {
     const clean = sanitizeRankingSnapshot(raw);
     expect(clean.metas).toBe(raw.metas);
     expect(clean.metas[0].label).toBe('All time');
+  });
+});
+
+describe('claiming a refit attempt', () => {
+  it('claims with a cutoff the gap ago, and declines when one is recent', async () => {
+    const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send').mockResolvedValueOnce({} as never);
+    expect(await claimRankingAttemptDynamoDB(23, new Date('2026-12-30T06:00:00Z'))).toBe(true);
+    const input = (send.mock.calls.at(-1)![0] as unknown as { input: Record<string, never> }).input;
+    expect(input.ExpressionAttributeValues).toEqual({ ':cutoff': '2026-12-29T07:00:00.000Z' });
+
+    const recent = Object.assign(new Error('no'), { name: 'ConditionalCheckFailedException' });
+    send.mockRejectedValueOnce(recent as never);
+    expect(await claimRankingAttemptDynamoDB(23)).toBe(false);
+    send.mockRejectedValueOnce(new Error('down') as never);
+    await expect(claimRankingAttemptDynamoDB(23)).rejects.toThrow('down');
   });
 });
