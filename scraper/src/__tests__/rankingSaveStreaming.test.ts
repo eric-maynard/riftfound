@@ -80,6 +80,35 @@ describe('streamed ranking save', () => {
     expect(ofType('RANKING_LOG')).toHaveLength(0);
   });
 
+  const serverError = () => Object.assign(new Error('Internal server error'), {
+    name: 'InternalServerError', $fault: 'server', $metadata: { httpStatusCode: 500 },
+  });
+
+  it('rides out a burst of server errors', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    respond = () => { if (++calls <= 8) throw serverError(); return []; };
+    const save = saveRankingSnapshotDynamoDB(snapshot(60), 2);
+    await vi.runAllTimersAsync();
+    await save;
+    expect(ofType('PLAYER_RATING')).toHaveLength(60);
+    expect(ofType('RANKING_LOG')).toHaveLength(2);
+  });
+
+  it('gives up on endless server errors, and at once on a client error', async () => {
+    vi.useFakeTimers();
+    respond = () => { throw serverError(); };
+    const endless = expect(saveRankingSnapshotDynamoDB(snapshot(5), 2)).rejects.toThrow('Internal server error');
+    await vi.runAllTimersAsync();
+    await endless;
+
+    let calls = 0;
+    respond = () => { calls++; throw Object.assign(new Error('bad key'), { name: 'ValidationException', $fault: 'client' }); };
+    await expect(saveRankingSnapshotDynamoDB(snapshot(5), 2)).rejects.toThrow('bad key');
+    expect(calls).toBe(1);
+    expect(ofType('RANKING_LOG')).toHaveLength(0);
+  });
+
   it('sanitises in place rather than holding a second copy', () => {
     const raw = snapshot(0);
     raw.metas = [{ scope: 'all', label: '<b>All time</b>' } as never];

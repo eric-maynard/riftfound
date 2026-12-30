@@ -1615,6 +1615,22 @@ function matchLogMarkerKeys(eventExternalId: string) {
 const BATCH_PUT_ATTEMPTS = 12;
 const BATCH_PUT_MAX_BACKOFF_MS = 4_000;
 
+/**
+ * Faults on DynamoDB's side or the wire, worth waiting out. The SDK retries
+ * these itself, but only for a fraction of a second: on 2026-12-30 a one-minute
+ * burst of InternalServerError outlasted it and killed a refit two million
+ * writes in. Anything else (validation, permissions) still fails at once.
+ */
+function isTransientWriteError(error: unknown): boolean {
+  const e = error as {
+    name?: string; code?: string; $fault?: string; $metadata?: { httpStatusCode?: number };
+  } | null;
+  return e?.$fault === 'server'
+    || (e?.$metadata?.httpStatusCode ?? 0) >= 500
+    || /Throttl|ProvisionedThroughputExceeded|RequestLimitExceeded|TimeoutError/.test(e?.name ?? '')
+    || ['ECONNRESET', 'ETIMEDOUT', 'EPIPE'].includes(e?.code ?? '');
+}
+
 /** Map lazily, so a caller never holds a second copy of what it is writing. */
 function* mapItems<T>(source: readonly T[], toItem: (value: T) => Record<string, unknown>) {
   for (const value of source) yield toItem(value);
@@ -1654,15 +1670,25 @@ async function batchPut(items: Iterable<Record<string, unknown>>, concurrency = 
   const workers = Array.from({ length: concurrency }, async () => {
     for (let batch = nextBatch(); batch.length > 0; batch = nextBatch()) {
       let pending = batch.map(Item => ({ PutRequest: { Item } }));
+      let lastError: unknown;
       for (let attempt = 0; pending.length > 0; attempt++) {
         if (attempt >= BATCH_PUT_ATTEMPTS) {
+          if (lastError) throw lastError;
           throw new Error(`DynamoDB deferred ${pending.length} items after ${attempt} attempts`);
         }
         if (attempt > 0) {
           const backoff = Math.min(50 * 2 ** attempt, BATCH_PUT_MAX_BACKOFF_MS);
           await new Promise(resolve => setTimeout(resolve, backoff));
         }
-        const response = await client.send(new BatchWriteCommand({ RequestItems: { [tableName]: pending } }));
+        let response;
+        try {
+          response = await client.send(new BatchWriteCommand({ RequestItems: { [tableName]: pending } }));
+          lastError = undefined;
+        } catch (error) {
+          if (!isTransientWriteError(error)) throw error;
+          lastError = error; // Puts are idempotent, so the whole batch goes again.
+          continue;
+        }
         const unprocessed = (response.UnprocessedItems?.[tableName] ?? []) as typeof pending;
         written += pending.length - unprocessed.length;
         pending = unprocessed;
